@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""阶段 3 · 存活探测、Web 指纹识别与传输安全核查。
+
+对应 HW「Web 应用资产识别 / 指纹库 / 传输保密性」。输出 alive.json。
+httpx 可用时用于快速批量存活筛选，随后由引擎补齐完整响应头与正文用于规则匹配。
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from urllib.parse import urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
+from common import (emit, http_fetch, load_data, log, parallel, progress, record,
+                    run_tool, save_data, stage_args, stat, tls_info, tool)
+from fingerprint import detect
+import common
+
+a = stage_args()
+root, cfg, work = a.target, a.cfg, a.work
+subs = load_data(work, "subs.json", [{"domain": root}])
+hosts = load_data(work, "hosts.json", [])
+log("info", f"[存活探测] 启动，{len(subs)} 个候选域名")
+progress("alive", 5, "构造探测目标")
+
+# 只探测有解析记录或根域的域名，控制发包量
+resolvable = {h["host"] for h in hosts if h.get("ips")}
+candidates = [s["domain"] for s in subs if s["domain"] in resolvable or s["domain"] == root]
+cap = min(len(candidates), 160 if a.profile == "hw" else (60 if a.profile == "quick" else 320))
+candidates = candidates[:cap]
+urls = []
+for d in candidates:
+    urls.append(f"https://{d}")
+    urls.append(f"http://{d}")
+(Path(work) / "probe_urls.txt").write_text("\n".join(urls) + "\n", encoding="utf-8")
+log("info", f"构造 {len(urls)} 个探测 URL（https/http 双协议）")
+
+# ---------------------------------------------------------------- httpx 快速筛选
+httpx_hits = {}
+if tool("httpx"):
+    log("info", "调用 httpx 批量存活探测")
+    out_file = str(Path(work) / "httpx.jsonl")
+    cmd = ["httpx", "-l", str(Path(work) / "probe_urls.txt"), "-silent", "-json",
+           "-status-code", "-title", "-tech-detect", "-timeout", str(cfg["timeout"]),
+           "-threads", str(min(cfg["workers"], 50)), "-o", out_file]
+    rc, out, err = run_tool(cmd, timeout=240)
+    try:
+        for line in Path(out_file).read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.strip().startswith("{"):
+                continue
+            j = json.loads(line)
+            u = j.get("url") or j.get("input") or ""
+            if u:
+                httpx_hits[u] = j
+    except Exception as e:
+        log("warn", f"httpx 结果解析异常：{str(e)[:100]}")
+    log("ok", f"httpx 报存活 {len(httpx_hits)} 个")
+else:
+    log("warn", "httpx 不可用，使用内置 HTTP 探测")
+progress("alive", 45, "补齐响应头与正文")
+
+# ---------------------------------------------------------------- 详细抓取
+targets = list(httpx_hits.keys()) if httpx_hits else urls
+limiter = common.RateLimiter(cfg["rps"])
+
+
+def job(u):
+    return http_fetch(u, timeout=cfg["timeout"], follow=True)
+
+
+results = parallel(job, targets, workers=cfg["workers"], limiter=limiter)
+seen_host, alive = set(), []
+for u, r in results:
+    if isinstance(r, dict) and "_error" in r:
+        continue
+    if not r["ok"] or r["status"] == 0:
+        continue
+    host = (urlparse(r["url"]).hostname or "").lower()
+    # 同一 host 同时有 http/https 时保留两者（用于明文传输检测）
+    if (host, r["url"].split(":", 1)[0]) in seen_host:
+        continue
+    seen_host.add((host, r["url"].split(":", 1)[0]))
+    tech = detect(r)
+    hx = httpx_hits.get(u, {})
+    if hx.get("tech"):
+        names = {t["name"] for t in tech}
+        for t in (hx["tech"] if isinstance(hx["tech"], list) else [hx["tech"]]):
+            nm = str(t).split(":")[0].strip()
+            if nm and nm not in names:
+                tech.append({"name": nm, "version": "", "category": "httpx"})
+    entry = {
+        "url": r["url"], "host": host, "status": r["status"], "title": r["title"],
+        "server": r["server"], "headers": r["headers"], "body": r["body"][:60000],
+        "length": r["length"], "ip": r["ip"], "elapsed": r["elapsed"],
+        "tech": tech, "methods_allow": "",
+    }
+    alive.append(entry)
+    record("asset", {"kind": "url", "value": r["url"], "ip": r["ip"], "status": r["status"],
+                     "title": r["title"], "tech": ", ".join(t["name"] for t in tech),
+                     "server": r["server"], "source": "存活探测", "cdn": ""}, "alive")
+
+# ---------------------------------------------------------------- HTTP 方法 / TLS
+if cfg["methods"] and alive:
+    def opt(r):
+        return http_fetch(r["url"], timeout=4, method="OPTIONS", follow=False)
+    sample = alive[:min(20, len(alive))]
+    for r, res in parallel(opt, sample, workers=10, limiter=common.RateLimiter(15)):
+        if isinstance(res, dict) and "_error" not in res:
+            r["methods_allow"] = res["headers"].get("allow", "")
+
+tls_rows = []
+if cfg["tls"]:
+    tls_hosts = []
+    for r in alive:
+        if r["url"].startswith("https://") and r["host"] not in tls_hosts:
+            tls_hosts.append(r["host"])
+    for h, t in parallel(lambda h: tls_info(h, 443, cfg["timeout"]), tls_hosts[:25], workers=8):
+        if isinstance(t, dict) and "_error" not in t:
+            tls_rows.append(t)
+save_data(work, "tls.json", tls_rows)
+
+save_data(work, "alive.json", alive)
+stat("alive", len(alive), "alive")
+stat("fingerprints", sum(len(r["tech"]) for r in alive), "alive")
+progress("alive", 100, f"{len(alive)} 个存活 Web 资产")
+log("ok", f"[存活探测] 完成：{len(alive)} 个存活 URL，{len({r['host'] for r in alive})} 个主机，{len(tls_rows)} 项 TLS 核查")

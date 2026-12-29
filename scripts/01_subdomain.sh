@@ -37,7 +37,8 @@ if [[ $ok -eq 0 ]]; then
   exit 1
 fi
 
-# 去重 + 补主域，转 JSON 行
-{ echo "$DOMAIN"; cat "$WORK/subdomains.txt"; } | sed 's/\r//' | awk 'NF' | sort -u > "$WORK/.subs.uniq"
+# 去重 + 主域排第一（httpx 限流截断时先保主域），转 JSON 行
+{ cat "$WORK/subdomains.txt"; echo "$DOMAIN"; } | sed 's/\r//' | awk 'NF' | sort -u | grep -vxF "$DOMAIN" > "$WORK/.subs.rest"
+{ echo "$DOMAIN"; cat "$WORK/.subs.rest"; } > "$WORK/.subs.uniq"
 jq -R -s --arg d "$DOMAIN" 'split("\n") | map(select(length>0)) | map({domain: ., root: $d}) | .[]' -c < "$WORK/.subs.uniq" > "$OUT"
 echo "[+] 子域名 $(wc -l < "$WORK/.subs.uniq" | tr -d ' ') 个 -> $OUT"

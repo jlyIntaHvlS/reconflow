@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""阶段 6 · 漏洞检测与风险评级（内置 HW 规则引擎 + 可选 nuclei 模板增强）。
+
+对应 HW「漏洞扫描 / 渗透测试 / 基线检查 / 弱口令排查入口 / 敏感信息检查」。
+输出 vulns.json、summary.json。所有结论均标注「确认 / 疑似」，不做任何利用性攻击。
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
+from common import emit, load_data, log, progress, record, run_tool, save_data, stage_args, stat, tool
+from vuln_rules import evaluate, summarize
+
+a = stage_args()
+root, cfg, work = a.target, a.cfg, a.work
+log("info", "[漏洞检测] 启动 HW 标准规则引擎")
+progress("vulns", 5, "装载检测上下文")
+
+alive = load_data(work, "alive.json", [])
+paths = load_data(work, "paths.json", [])
+ports = load_data(work, "ports.json", [])
+tls = load_data(work, "tls.json", [])
+hosts = load_data(work, "hosts.json", [])
+meta = load_data(work, "dns_meta.json", {})
+
+ctx = {
+    "root": root, "alive": alive, "paths": paths, "ports": ports, "tls": tls,
+    "dns": [{"host": h["host"], "cname": h.get("cname", ""), "ips": h.get("ips", [])} for h in hosts],
+    "wildcard": meta.get("wildcard", False), "axfr": meta.get("axfr", ""),
+}
+vulns = evaluate(ctx)
+log("ok", f"内置规则引擎产出 {len(vulns)} 条风险项")
+progress("vulns", 50, "特征规则匹配完成")
+
+# ---------------------------------------------------------------- nuclei 模板增强
+nuclei_hits = 0
+if cfg["nuclei"] and tool("nuclei") and alive:
+    log("info", "调用 nuclei 模板库（限定 critical/high/medium，排除危险标签）")
+    urls = sorted({r["url"] for r in alive})[:60]
+    (Path(work) / "nuclei_targets.txt").write_text("\n".join(urls) + "\n", encoding="utf-8")
+    out_file = str(Path(work) / "nuclei.jsonl")
+    cmd = ["nuclei", "-l", str(Path(work) / "nuclei_targets.txt"), "-severity", "critical,high,medium",
+           "-rl", "20", "-c", "10", "-timeout", "5", "-duc", "-silent", "-jsonl", "-o", out_file,
+           "-etags", "dos,fuzz,bruteforce,headless,intrusive"]
+    rc, out, err = run_tool(cmd, timeout=300)
+    try:
+        for line in Path(out_file).read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.strip().startswith("{"):
+                continue
+            j = json.loads(line)
+            info = j.get("info", {}) or {}
+            cls = info.get("classification", {}) or {}
+            sev = str(info.get("severity", "info")).lower()
+            sev_map = {"critical": "严重", "high": "高危", "medium": "中危", "low": "低危", "info": "信息"}
+            cve = cls.get("cve-id", "")
+            if isinstance(cve, list):
+                cve = ",".join(cve)
+            vulns.append({
+                "rule": "NUCLEI-" + str(j.get("template-id", j.get("templateID", "unknown"))),
+                "title": f"{info.get('name', '模板命中')}" + (f" ({cve})" if cve else ""),
+                "severity": sev_map.get(sev, "中危"), "category": "已知高危漏洞",
+                "asset": re.sub(r"^https?://", "", j.get("host", "")).split("/")[0],
+                "url": j.get("matched-at", j.get("host", "")),
+                "description": info.get("description", "") or "nuclei 模板命中，详见模板说明与响应证据。",
+                "evidence": f"模板: {j.get('template-id','')} | matched-at: {j.get('matched-at','')} | {str(j.get('matcher-name',''))}",
+                "remediation": (cls.get("cwe-id", "") and "参考 CWE 修复建议；") + "按官方公告升级组件或修正配置，并复测验证。",
+                "confidence": "确认", "cwe": ",".join(cls.get("cwe-id", []) or []) if isinstance(cls.get("cwe-id"), list) else str(cls.get("cwe-id", "")),
+                "owasp": "A06 自带缺陷和过时的组件", "cve": cve,
+                "cvss": float(cls.get("cvss-score") or 0) or {"严重": 9.5, "高危": 7.8, "中危": 5.5}.get(sev_map.get(sev, ""), 0),
+                "source": "nuclei 模板",
+            })
+            nuclei_hits += 1
+    except Exception as e:
+        log("warn", f"nuclei 结果解析失败：{str(e)[:100]}")
+    log("ok", f"nuclei 命中 {nuclei_hits} 条")
+elif cfg["nuclei"]:
+    log("info", "nuclei 未安装，使用内置规则引擎完成全量检测（不影响 HW 检查项覆盖）")
+progress("vulns", 80, "风险分级与去重")
+
+# ---------------------------------------------------------------- 归一化
+seen, uniq = set(), []
+for v in vulns:
+    k = (v["rule"], v["asset"], v["url"])
+    if k in seen:
+        continue
+    seen.add(k)
+    uniq.append(v)
+from vuln_rules import SEV_ORDER
+uniq.sort(key=lambda x: (-SEV_ORDER.get(x["severity"], 0), x["category"], x["rule"]))
+
+sev_count = summarize(uniq)
+cat_count = dict(Counter(v["category"] for v in uniq))
+rule_count = dict(Counter(v["rule"] for v in uniq).most_common(20))
+summary = {
+    "root": root, "profile": cfg["label"], "total": len(uniq),
+    "severity": sev_count, "categories": cat_count, "top_rules": rule_count,
+    "assets": {"subdomains": len(load_data(work, "subs.json", [])),
+               "alive": len(alive), "ports": len(ports), "paths": len(paths)},
+    "nuclei_hits": nuclei_hits,
+    "priority": {
+        "P0-立即整改": sev_count.get("严重", 0) + sev_count.get("高危", 0),
+        "P1-限期整改": sev_count.get("中危", 0),
+        "P2-持续加固": sev_count.get("低危", 0) + sev_count.get("信息", 0),
+    },
+}
+save_data(work, "vulns.json", uniq)
+save_data(work, "summary.json", summary)
+for v in uniq:
+    record("vuln", v, "vulns")
+for k, n in sev_count.items():
+    stat("sev_" + k, n, "vulns")
+stat("vulns", len(uniq), "vulns")
+progress("vulns", 100, f"确认 {len(uniq)} 条风险项")
+log("ok", f"[漏洞检测] 完成：严重 {sev_count.get('严重',0)} / 高危 {sev_count.get('高危',0)} / "
+          f"中危 {sev_count.get('中危',0)} / 低危 {sev_count.get('低危',0)} / 信息 {sev_count.get('信息',0)}")

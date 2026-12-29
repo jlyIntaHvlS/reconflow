@@ -24,6 +24,14 @@
 `nmap` 没装也能跑：脚本会自动退回内置的 `scripts/portscan.py`（TCP 连接扫描兜底）。
 换机器时装法：`brew install subfinder amass nmap ffuf jq` + `go install github.com/projectdiscovery/httpx/cmd/httpx@latest`。
 
+## 本地控制台（Web UI）
+
+```bash
+./start.sh            # 起在 http://127.0.0.1:8899 （PORT=xxxx 可改端口）
+```
+
+浏览器打开填域名点「开始扫描」，页面看进度/日志，完成后点「查看 report.md」。
+
 ## 用法
 
 ```bash

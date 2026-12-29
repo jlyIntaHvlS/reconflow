@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""阶段 2 · DNS 解析与暴露面归一（A/CNAME/NS/MX/TXT/AXFR、C 段聚合、CDN 识别）。
+
+对应 HW「资产梳理 / 攻击路径预判 / 域名与解析安全」。输出 hosts.json、ips.txt。
+"""
+from __future__ import annotations
+
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
+from common import (emit, load_data, log, parallel, progress, record, resolve_v4,
+                    run_tool, save_data, stage_args, stat, tool, dig)
+from fingerprint import CDN_HINTS
+import common
+
+a = stage_args()
+root, cfg, work = a.target, a.cfg, a.work
+subs = load_data(work, "subs.json", [{"domain": root, "source": "根域"}])
+wildcard = load_data(work, "wildcard.json", {"wildcard": False}).get("wildcard", False)
+log("info", f"[DNS 解析] 启动，待解析 {len(subs)} 个域名")
+progress("dns", 5, "解析 A / CNAME 记录")
+
+# ---------------------------------------------------------------- NS / MX / TXT / AXFR
+ns = dig(root, "NS") or [x.rstrip(".") for x in dig(root, "NS")]
+mx = dig(root, "MX")
+txt = dig(root, "TXT")
+axfr = ""
+if tool("dig") and ns:
+    for n in ns[:2]:
+        rc, out, _ = run_tool(["dig", "+short", "+time=2", "+tries=1", "axfr", f"@{n.rstrip('.')}", root], timeout=8)
+        if rc == 0 and out.strip() and root in out and "XFR size" not in out:
+            axfr = n.rstrip(".")
+            break
+log("info", f"NS: {len(ns)} | MX: {len(mx)} | TXT: {len(txt)} | AXFR: {'可用(' + axfr + ')' if axfr else '已限制'}")
+if ns:
+    stat("ns", len(ns), "dns")
+
+# ---------------------------------------------------------------- 逐域解析
+def job(s):
+    d = s["domain"]
+    ips = resolve_v4(d, timeout=2.0)
+    cname = ""
+    c = dig(d, "CNAME")
+    if c:
+        cname = c[0].rstrip(".")
+    return {"host": d, "ips": ips, "cname": cname, "source": s.get("source", "")}
+
+
+results = parallel(job, subs, workers=min(cfg["workers"], 40), limiter=common.RateLimiter(min(cfg["rps"] * 2, 80)))
+rows = []
+for it, r in results:
+    if isinstance(r, dict) and "_error" not in r:
+        rows.append(r)
+    else:
+        rows.append({"host": it["domain"], "ips": [], "cname": "", "source": it.get("source", "")})
+progress("dns", 65, "C 段聚合与 CDN 识别")
+
+# ---------------------------------------------------------------- C 段 / CDN
+csegments = Counter()
+cdn_count = 0
+for r in rows:
+    cdn = ""
+    cname = (r["cname"] or "").lower()
+    hint = next((h for h in CDN_HINTS if h in cname), "")
+    if hint:
+        cdn = hint
+    r["cdn"] = cdn
+    r["cclass"] = ""
+    if r["ips"]:
+        r["cclass"] = ".".join(r["ips"][0].split(".")[:3]) + ".0/24"
+        csegments[r["cclass"]] += 1
+    if cdn:
+        cdn_count += 1
+    record("asset", {"kind": "host", "value": r["host"], "ip": ",".join(r["ips"]),
+                     "cname": r["cname"], "cdn": cdn, "cclass": r["cclass"],
+                     "source": r["source"], "status": 0, "title": "", "tech": "", "server": ""}, "dns")
+
+ips = sorted({ip for r in rows for ip in r["ips"] if common.is_public_ip(ip)})
+save_data(work, "hosts.json", rows)
+(Path(work) / "ips.txt").write_text("\n".join(ips) + "\n", encoding="utf-8")
+save_data(work, "dns_meta.json", {"ns": ns, "mx": mx, "txt": txt, "axfr": axfr,
+                                  "wildcard": wildcard, "csegments": dict(csegments),
+                                  "cdn_count": cdn_count})
+stat("hosts", len(rows), "dns")
+stat("ips", len(ips), "dns")
+stat("csegments", len(csegments), "dns")
+emit({"type": "meta", "stage": "dns", "axfr": axfr, "wildcard": wildcard,
+      "csegments": dict(csegments), "cdn_count": cdn_count, "ns": ns, "mx": mx, "txt": txt})
+progress("dns", 100, f"解析 {len(rows)} 域 / {len(ips)} IP / {len(csegments)} C 段")
+log("ok", f"[DNS 解析] 完成：{sum(1 for r in rows if r['ips'])} 个可解析域名，{len(ips)} 个独立 IP，{cdn_count} 个 CDN 资产")

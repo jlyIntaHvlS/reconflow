@@ -8,7 +8,7 @@ R="$WORK/report.md"
   echo
   echo "生成时间：$(date '+%F %T')"
   echo
-  echo "## 子域名（$(jq length "$WORK/subdomains.json" 2>/dev/null || echo 0)）"
+  echo "## 子域名（$(wc -l < "$WORK/subdomains.json" | tr -d ' ')）"
   echo '```'
   jq -r '.domain' "$WORK/subdomains.json" 2>/dev/null | sort -u | head -200 || true
   echo '```'
