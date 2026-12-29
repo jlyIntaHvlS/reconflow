@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 03 敏感资产：ffuf 目录爆破（用路径字典）+ 从 JS 里提取接口，写 $WORK/assets.json
 set -uo pipefail
+export PATH="$HOME/.local/bin:$PATH"
 DOMAIN="${1:?domain}"; WORK="${2:?workdir}"
 DICT="${PATHDICT:-wordlists/pathdict.txt}"
 [[ -f "$DICT" ]] || DICT="wordlists/pathdict.txt"

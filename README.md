@@ -20,20 +20,19 @@
 
 ## 依赖（macOS）
 
-```bash
-brew install subfinder amass nmap ffuf jq
-go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest
-```
-
-装好后 `./run.sh -d example.com` 即可；缺哪个工具脚本会明确提示并跳过该步。
+已在本机装好（`~/.local/bin`）：subfinder v2.17.0、httpx v1.13.1、ffuf v2.3.0、amass v5.1.3、jq。
+`nmap` 没装也能跑：脚本会自动退回内置的 `scripts/portscan.py`（TCP 连接扫描兜底）。
+换机器时装法：`brew install subfinder amass nmap ffuf jq` + `go install github.com/projectdiscovery/httpx/cmd/httpx@latest`。
 
 ## 用法
 
 ```bash
 cp config.example.sh config.sh     # 改域名、输出目录、端口、并发
-./run.sh -d example.com            # 跑完整流水线
-./run.sh -d example.com --skip-assets   # 只做枚举 + 存活端口
+./run.sh -d 你的域名.com            # 跑完整流水线
+./run.sh -d 你的域名.com --skip-assets   # 只做枚举 + 存活端口
 ./run.sh -h                        # 参数说明
+
+环境变量：`MAX_SUBS=300`（httpx 最多探多少个域名，默认 1500）、`PATHDICT=wordlists/pathdict.txt`（目录爆破字典）。
 ```
 
 输出：`output/<domain>/` 下 `subdomains.json`、`alive.json`、`ports.json`、`assets.json`、`report.md`。

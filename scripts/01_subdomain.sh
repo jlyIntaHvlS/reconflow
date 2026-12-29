@@ -1,21 +1,30 @@
 #!/usr/bin/env bash
 # 01 子域名枚举：优先 subfinder，其次 amass；结果写 $WORK/subdomains.json
 set -uo pipefail
+export PATH="$HOME/.local/bin:$PATH"
 DOMAIN="${1:?domain}"; WORK="${2:?workdir}"
 OUT="$WORK/subdomains.json"; : > "$WORK/subdomains.txt"
 
 run_subfinder(){
   command -v subfinder >/dev/null || return 1
   echo "[*] subfinder -d $DOMAIN (silent)"
-  subfinder -d "$DOMAIN" -silent -o "$WORK/.subfinder.txt" >/dev/null 2>&1 || return 1
+  timeout 300 subfinder -d "$DOMAIN" -silent -o "$WORK/.subfinder.txt" >/dev/null 2>&1 || return 1
   cat "$WORK/.subfinder.txt" >> "$WORK/subdomains.txt"
 }
 
 run_amass(){
+  [[ "${USE_AMASS:-0}" == "1" ]] || return 1   # amass 慢，默认不跑；USE_AMASS=1 才启用
   command -v amass >/dev/null || return 1
-  echo "[*] amass enum -passive -d $DOMAIN"
-  amass enum -passive -d "$DOMAIN" -o "$WORK/.amass.txt" >/dev/null 2>&1 || return 1
-  cat "$WORK/.amass.txt" >> "$WORK/subdomains.txt"
+  echo "[*] amass enum -d $DOMAIN"
+  # amass v4: -o FILE ；amass v5: -oA PREFIX（生成 .txt/.json）
+  if amass enum -h 2>&1 | grep -q '\-oA'; then
+    timeout 120 amass enum -d "$DOMAIN" -silent -timeout 2 -oA "$WORK/.amass" >/dev/null 2>&1 || true
+    [[ -f "$WORK/.amass.txt" ]] && cat "$WORK/.amass.txt" >> "$WORK/subdomains.txt"
+  else
+    timeout 120 amass enum -passive -d "$DOMAIN" -o "$WORK/.amass.txt" >/dev/null 2>&1 || true
+    [[ -f "$WORK/.amass.txt" ]] && cat "$WORK/.amass.txt" >> "$WORK/subdomains.txt"
+  fi
+  [[ -s "$WORK/subdomains.txt" ]]
 }
 
 ok=0

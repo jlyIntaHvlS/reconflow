@@ -3,6 +3,7 @@
 # 用法: ./run.sh -d <domain> [-o outdir] [--ports 80,443] [--skip-subdomain] [--skip-alive] [--skip-assets] [-h]
 set -uo pipefail
 cd "$(dirname "$0")"
+export PATH="$HOME/.local/bin:$PATH"
 
 DOMAIN=""; OUTDIR="output"; PORTS=""; SKIP_SUB=0; SKIP_ALIVE=0; SKIP_ASSETS=0
 usage(){ sed -n '3p' "$0" | sed 's/^# \{0,1\}//'; }

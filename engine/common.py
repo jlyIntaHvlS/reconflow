@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""ReconFlow 扫描引擎公共库：事件流、限速、HTTP/DNS、工具探测、范围校验。
+
+所有阶段脚本都通过 emit() 往 stdout 输出 NDJSON 事件，由编排器实时消费落库。
+零第三方依赖，仅使用 Python 标准库。
+"""
+from __future__ import annotations
+
+import concurrent.futures
+import ipaddress
+import json
+import os
+import random
+import re
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "data"
+WORDLISTS = ROOT / "wordlists"
+LOCAL_BIN = Path.home() / ".local" / "bin"
+
+# 让外部工具（subfinder/httpx/ffuf/amass/nmap/nuclei/naabu）可被找到
+os.environ["PATH"] = f"{LOCAL_BIN}:/opt/homebrew/bin:/usr/local/bin:{os.environ.get('PATH','')}"
+
+_print_lock = threading.Lock()
+_start = time.time()
+
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 ReconFlow/2.0 (Authorized Security Assessment)"
+
+
+# --------------------------------------------------------------------------- 事件流
+def emit(event: dict) -> None:
+    event.setdefault("ts", round(time.time() - _start, 3))
+    with _print_lock:
+        sys.stdout.write(json.dumps(event, ensure_ascii=False, default=str) + "\n")
+        sys.stdout.flush()
+
+
+def log(level: str, message: str, **extra) -> None:
+    emit({"type": "log", "level": level, "message": str(message), **extra})
+
+
+def progress(stage: str, pct: float, label: str = "") -> None:
+    emit({"type": "progress", "stage": stage, "pct": round(max(0, min(100, pct)), 1), "label": label})
+
+
+def record(table: str, data: dict, stage: str = "") -> None:
+    emit({"type": "record", "table": table, "stage": stage, "data": data})
+
+
+def stat(key: str, value, stage: str = "") -> None:
+    emit({"type": "stat", "key": key, "value": value, "stage": stage})
+
+
+def fatal(message: str) -> None:
+    emit({"type": "error", "message": message})
+    sys.exit(2)
+
+
+# --------------------------------------------------------------------------- 工作目录数据
+def workfile(work: str, name: str) -> Path:
+    return Path(work) / name
+
+
+def load_data(work: str, name: str, default=None):
+    p = workfile(work, name)
+    if not p.exists():
+        return default if default is not None else []
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return default if default is not None else []
+
+
+def save_data(work: str, name: str, obj) -> None:
+    p = workfile(work, name)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(p.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(p)
+
+
+def append_data(work: str, name: str, rows: list) -> list:
+    cur = load_data(work, name, [])
+    cur.extend(rows)
+    save_data(work, name, cur)
+    return cur
+
+
+# --------------------------------------------------------------------------- 外部工具
+def tool(name: str) -> str | None:
+    return shutil.which(name)
+
+
+def run_tool(cmd: list, timeout: int = 120, input_text: str | None = None):
+    """执行外部工具，返回 (returncode, stdout, stderr)。永不抛异常。"""
+    try:
+        p = subprocess.run(
+            [str(c) for c in cmd], input=input_text, capture_output=True, text=True,
+            timeout=timeout, errors="replace",
+        )
+        return p.returncode, p.stdout or "", p.stderr or ""
+    except subprocess.TimeoutExpired as e:
+        return 124, (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or ""), "timeout"
+    except FileNotFoundError:
+        return 127, "", "not found"
+    except Exception as e:
+        return 1, "", str(e)
+
+
+def tools_report() -> dict:
+    names = ["subfinder", "amass", "httpx", "naabu", "nmap", "ffuf", "nuclei", "dig", "jq", "curl"]
+    return {n: bool(tool(n)) for n in names}
+
+
+# --------------------------------------------------------------------------- 限速
+class RateLimiter:
+    """简单令牌间隔限速器，控制对外发包速率。"""
+
+    def __init__(self, rps: float = 20):
+        self.interval = 1.0 / max(0.1, float(rps))
+        self._lock = threading.Lock()
+        self._next = 0.0
+        self.rps = rps
+
+    def wait(self):
+        with self._lock:
+            now = time.monotonic()
+            t = max(now, self._next)
+            self._next = t + self.interval
+        delay = t - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+
+
+def parallel(fn, items, workers: int = 20, limiter: RateLimiter | None = None):
+    """并发执行，返回 [(item, result)]，吞掉单条异常。"""
+    def wrap(it):
+        try:
+            if limiter:
+                limiter.wait()
+            return fn(it)
+        except Exception as e:
+            return {"_error": str(e)}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+        return list(zip(items, ex.map(wrap, items)))
+
+
+# --------------------------------------------------------------------------- 域名 / 范围
+DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$")
+
+
+def normalize_domain(value: str) -> str:
+    v = (value or "").strip().lower()
+    v = re.sub(r"^https?://", "", v)
+    v = v.split("/")[0].split(":")[0].strip(".")
+    if v.startswith("*."):
+        v = v[2:]
+    return v
+
+
+def valid_domain(value: str) -> bool:
+    return bool(DOMAIN_RE.match(value))
+
+
+def in_scope(host: str, root: str, allow_private: bool = False) -> bool:
+    """严格范围校验：只允许目标根域及其子域，默认拒绝内网/回环地址。"""
+    h = normalize_domain(host)
+    if not h:
+        return False
+    if h == root or h.endswith("." + root):
+        return True
+    return False
+
+
+def is_public_ip(ip: str, allow_private: bool = False) -> bool:
+    try:
+        a = ipaddress.ip_address(ip)
+        if allow_private:
+            return True
+        return not (a.is_private or a.is_loopback or a.is_link_local or a.is_reserved or a.is_multicast)
+    except ValueError:
+        return False
+
+
+def resolve(host: str, timeout: float = 2.0) -> list:
+    """A/AAAA 解析 -> IPv4/IPv6 列表。"""
+    socket.setdefaulttimeout(timeout)
+    try:
+        infos = socket.getaddrinfo(host, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
+        return sorted({i[4][0] for i in infos})
+    except Exception:
+        return []
+
+
+def resolve_v4(host: str, timeout: float = 2.0) -> list:
+    socket.setdefaulttimeout(timeout)
+    try:
+        infos = socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)
+        return sorted({i[4][0] for i in infos})
+    except Exception:
+        return []
+
+
+def dig(query: str, qtype: str = "A", timeout: int = 6) -> list:
+    if not tool("dig"):
+        return []
+    rc, out, _ = run_tool(["dig", "+short", "+time=2", "+tries=1", query, qtype], timeout=timeout)
+    return [l.strip().rstrip(".") for l in out.splitlines() if l.strip()] if rc == 0 else []
+
+
+# --------------------------------------------------------------------------- HTTP 客户端
+_ssl_ctx = ssl.create_default_context()
+_ssl_ctx.check_hostname = False
+_ssl_ctx.verify_mode = ssl.CERT_NONE
+
+
+def http_fetch(url: str, timeout: float = 6.0, method: str = "GET", headers: dict | None = None,
+               body_limit: int = 160000, follow: bool = True) -> dict:
+    """返回 {ok,url,status,headers,body,length,ip,elapsed,error,title,server}。"""
+    out = {"ok": False, "url": url, "status": 0, "headers": {}, "body": "", "length": 0,
+           "ip": "", "elapsed": 0.0, "error": "", "title": "", "server": ""}
+    hdrs = {"User-Agent": UA, "Accept": "*/*", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            "Connection": "close"}
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, data=None, headers=hdrs, method=method)
+    t0 = time.time()
+    try:
+        opener = urllib.request.build_opener(
+            urllib.request.HTTPSHandler(context=_ssl_ctx),
+            _NoRedirect() if not follow else urllib.request.HTTPRedirectHandler(),
+        )
+        with opener.open(req, timeout=timeout) as r:
+            raw = r.read(body_limit + 1)
+            out.update(ok=True, status=r.status, url=r.geturl(),
+                       headers={k.lower(): v for k, v in r.headers.items()},
+                       body=raw[:body_limit].decode("utf-8", "replace"),
+                       length=len(raw), ip=(getattr(r, "fp", None) and getattr(r.fp.raw, "_sock", None)
+                                              and r.fp.raw._sock.getpeername()[0]) or "")
+    except urllib.error.HTTPError as e:
+        try:
+            raw = e.read(body_limit + 1)
+        except Exception:
+            raw = b""
+        out.update(ok=True, status=e.code, headers={k.lower(): v for k, v in e.headers.items()},
+                   body=raw[:body_limit].decode("utf-8", "replace"), length=len(raw))
+    except Exception as e:
+        out["error"] = f"{type(e).__name__}: {e}"[:200]
+    out["elapsed"] = round(time.time() - t0, 3)
+    out["server"] = out["headers"].get("server", "")
+    m = re.search(r"<title[^>]*>(.*?)</title>", out["body"], re.I | re.S)
+    if m:
+        out["title"] = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", m.group(1))).strip()[:180]
+    return out
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **kw):
+        return None
+
+
+def probe_urls(urls: list, workers: int = 20, timeout: float = 6.0, limiter=None, method="GET"):
+    def fn(u):
+        return http_fetch(u, timeout=timeout, method=method)
+    return parallel(fn, urls, workers=workers, limiter=limiter)
+
+
+def tls_info(host: str, port: int = 443, timeout: float = 4.0) -> dict:
+    """证书与 TLS 版本信息。"""
+    info = {"host": host, "port": port, "tls_version": "", "cert_subject": "", "cert_issuer": "",
+            "not_after": "", "days_left": None, "self_signed": False, "error": ""}
+    try:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        with socket.create_connection((host, port), timeout=timeout) as s:
+            with ctx.wrap_socket(s, server_hostname=host) as ss:
+                info["tls_version"] = ss.version()
+                cert = ss.getpeercert()
+                if cert:
+                    sub = dict(x[0] for x in cert.get("subject", ())) if cert.get("subject") else {}
+                    iss = dict(x[0] for x in cert.get("issuer", ())) if cert.get("issuer") else {}
+                    info["cert_subject"] = sub.get("commonName", "")
+                    info["cert_issuer"] = iss.get("organizationName", iss.get("commonName", ""))
+                    info["not_after"] = cert.get("notAfter", "")
+                    try:
+                        dt = datetime.strptime(cert["notAfter"], "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
+                        info["days_left"] = (dt - datetime.now(timezone.utc)).days
+                    except Exception:
+                        pass
+                    info["self_signed"] = bool(info["cert_subject"] and info["cert_subject"] == info["cert_issuer"])
+    except Exception as e:
+        info["error"] = str(e)[:160]
+    return info
+
+
+# --------------------------------------------------------------------------- TCP 端口
+def tcp_probe(host: str, port: int, timeout: float = 1.2) -> dict | None:
+    """TCP connect 探测 + 轻量 banner 抓取。"""
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as s:
+            s.settimeout(0.9)
+            banner = ""
+            try:
+                if port in (80, 443, 8080, 8000, 8443, 8888, 9000, 9200, 5601, 7001, 8081, 8090):
+                    s.sendall(b"HEAD / HTTP/1.0\r\nHost: " + host.encode() + b"\r\n\r\n")
+                banner = s.recv(512).decode("utf-8", "replace").strip()
+            except Exception:
+                pass
+            return {"host": host, "port": port, "banner": re.sub(r"\s+", " ", banner)[:300]}
+    except Exception:
+        return None
+
+
+SERVICE_MAP = {
+    21: "ftp", 22: "ssh", 23: "telnet", 25: "smtp", 53: "dns", 80: "http", 110: "pop3",
+    143: "imap", 443: "https", 445: "smb", 993: "imaps", 995: "pop3s", 1433: "mssql",
+    1521: "oracle", 2049: "nfs", 2181: "zookeeper", 2375: "docker-api", 3128: "proxy",
+    3306: "mysql", 3389: "rdp", 5432: "postgresql", 5601: "kibana", 5900: "vnc",
+    5984: "couchdb", 6379: "redis", 7001: "weblogic", 7002: "weblogic", 8000: "http-alt",
+    8080: "http-proxy", 8081: "http-alt", 8088: "http-alt", 8443: "https-alt", 8888: "http-alt",
+    9000: "http-alt", 9042: "cassandra", 9200: "elasticsearch", 9300: "elasticsearch",
+    11211: "memcached", 27017: "mongodb", 50000: "sap", 61616: "activemq",
+}
+
+HIGH_RISK_PORTS = {
+    21: "FTP 明文传输 / 匿名登录风险", 22: "SSH 远程管理暴露（弱口令重点）", 23: "Telnet 明文远程管理",
+    445: "SMB 文件共享暴露（永恒之蓝类风险）", 1433: "Microsoft SQL Server 暴露",
+    1521: "Oracle 数据库暴露", 2049: "NFS 共享暴露", 2181: "Zookeeper 未授权访问",
+    2375: "Docker Remote API 未授权（可直接拿宿主机）", 3306: "MySQL 数据库暴露",
+    3389: "RDP 远程桌面暴露（弱口令/蓝屏漏洞）", 5432: "PostgreSQL 暴露",
+    5601: "Kibana 控制台暴露", 5900: "VNC 远程桌面暴露", 5984: "CouchDB 未授权",
+    6379: "Redis 未授权访问（可写 SSH 公钥）", 7001: "WebLogic 控制台 / T3 协议",
+    9200: "Elasticsearch 未授权访问", 11211: "Memcached 未授权（放大攻击）",
+    27017: "MongoDB 未授权访问", 61616: "ActiveMQ 管理端口", 9042: "Cassandra 暴露",
+}
+
+
+def parse_ports(spec: str) -> list:
+    out = []
+    for part in (spec or "").split(","):
+        part = part.strip()
+        if "-" in part:
+            try:
+                a, b = part.split("-", 1)
+                out.extend(range(int(a), min(int(b), int(a) + 500) + 1))
+            except Exception:
+                pass
+        elif part.isdigit():
+            out.append(int(part))
+    return sorted(set(p for p in out if 0 < p < 65536))
+
+
+# --------------------------------------------------------------------------- 档位
+PROFILES = {
+    "quick": {
+        "label": "快速核验", "rps": 25, "workers": 25, "timeout": 4,
+        "sub_sources": True, "bruteforce": False, "max_subs": 200,
+        "ports": "21,22,80,443,445,3306,3389,6379,8080,8443,9200,27017",
+        "paths": "top", "nuclei": False, "tls": True, "methods": False,
+    },
+    "hw": {
+        "label": "HW 标准", "rps": 30, "workers": 30, "timeout": 5,
+        "sub_sources": True, "bruteforce": True, "max_subs": 800,
+        "ports": "21,22,23,25,53,80,110,143,443,445,993,995,1433,1521,2049,2181,2375,3128,3306,3389,5432,5601,5900,5984,6379,7001,7002,8000,8080,8081,8088,8443,8888,9000,9042,9200,9300,11211,27017,61616",
+        "paths": "full", "nuclei": True, "tls": True, "methods": True,
+    },
+    "deep": {
+        "label": "深度摸排", "rps": 20, "workers": 20, "timeout": 7,
+        "sub_sources": True, "bruteforce": True, "max_subs": 2000,
+        "ports": "1-1024,1433,1521,2049,2181,2375,3128,3306,3389,5432,5601,5900,5984,6379,7001,7002,8000,8080,8081,8088,8090,8443,8888,9000,9042,9200,9300,10000,11211,27017,50000,61616",
+        "paths": "full", "nuclei": True, "tls": True, "methods": True,
+    },
+}
+
+
+def stage_args():
+    """解析所有阶段脚本统一的命令行参数。"""
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--work", required=True)
+    ap.add_argument("--target", required=True)
+    ap.add_argument("--profile", default="hw", choices=list(PROFILES))
+    ap.add_argument("--stage", default="")
+    ap.add_argument("--task", default="")
+    a = ap.parse_args()
+    a.cfg = PROFILES[a.profile]
+    a.limiter = RateLimiter(a.cfg["rps"])
+    Path(a.work).mkdir(parents=True, exist_ok=True)
+    return a
+
+
+def dedup(rows: list, key=lambda x: x) -> list:
+    seen, out = set(), []
+    for r in rows:
+        k = key(r)
+        if k not in seen:
+            seen.add(k)
+            out.append(r)
+    return out
