@@ -30,6 +30,7 @@
     if (localStorage.getItem('rf-theme') === 'light') document.body.classList.add('light');
     bind();
     await loadState();
+    if (S.taskId) { try { await loadTask(); } catch (e) {} }
     setInterval(tick, 1500);
   }
 
