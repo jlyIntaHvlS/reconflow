@@ -11,3 +11,8 @@ logs/
 .DS_Store
 __pycache__/
 .venv/
+
+data/
+*.db
+*.db-wal
+*.db-shm

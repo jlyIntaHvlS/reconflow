@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""ReconFlow 平台服务：零第三方依赖的 HTTP API + 静态 UI（stdlib ThreadingHTTPServer）。
+
+默认只监听 127.0.0.1:8848，双击启动脚本后自动打开浏览器。
+"""
+from __future__ import annotations
+
+import json
+import mimetypes
+import sys
+import threading
+import urllib.parse
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "app"))
+sys.path.insert(0, str(ROOT / "engine"))
+
+import db  # noqa: E402
+from orchestrator import MANAGER, STAGES  # noqa: E402
+from common import PROFILES, normalize_domain, tools_report, valid_domain  # noqa: E402
+
+STATIC = ROOT / "app" / "static"
+VERSION = "2.0.0"
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "ReconFlow/" + VERSION
+
+    def log_message(self, fmt, *args):
+        if "/api/state" not in (self.path or ""):
+            pass  # 静默，日志由平台自身管理
+
+    # ------------------------------------------------------------ 工具
+    def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, ensure_ascii=False, default=str)
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _json(self, obj, code=200):
+        self._send(code, obj)
+
+    def _err(self, msg, code=400):
+        self._json({"error": str(msg)}, code)
+
+    def _body(self):
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+            if n <= 0 or n > 1_000_000:
+                return {}
+            return json.loads(self.rfile.read(n).decode("utf-8"))
+        except Exception:
+            return {}
+
+    def _static(self, rel):
+        p = (STATIC / rel).resolve()
+        if not str(p).startswith(str(STATIC.resolve())) or not p.is_file():
+            return self._err("not found", 404)
+        ctype = mimetypes.guess_type(str(p))[0] or "application/octet-stream"
+        if p.suffix in (".html", ".css", ".js"):
+            ctype += "; charset=utf-8"
+        return self._send(200, p.read_bytes(), ctype)
+
+    # ------------------------------------------------------------ GET
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        path, qs = u.path, urllib.parse.parse_qs(u.query)
+        one = lambda k, d="": (qs.get(k, [d])[0])
+
+        if path in ("/", "/index.html"):
+            return self._static("index.html")
+        if path in ("/app.js", "/style.css", "/favicon.svg"):
+            return self._static(path.lstrip("/"))
+        if path == "/api/health":
+            return self._json({"ok": True, "version": VERSION})
+        if path == "/api/state":
+            return self._json({
+                "version": VERSION, "projects": db.get_projects(), "tasks": db.get_tasks(),
+                "tools": tools_report(), "profiles": {k: v["label"] for k, v in PROFILES.items()},
+                "stages": [{"key": s["key"], "label": s["label"], "desc": s["desc"]} for s in STAGES],
+                "active": [t["id"] for t in db.get_tasks() if t["status"] in ("queued", "running")],
+            })
+        if path.startswith("/api/tasks/"):
+            rest = path[len("/api/tasks/"):]
+            parts = rest.split("/")
+            try:
+                tid = int(parts[0])
+            except ValueError:
+                return self._err("bad task id")
+            sub = parts[1] if len(parts) > 1 else ""
+            t = db.get_task(tid)
+            if not t:
+                return self._err("task not found", 404)
+            if not sub:
+                d = dict(t)
+                d["stages"] = db.get_stages(tid)
+                d["counts"] = db.counts(tid)
+                for f in ("stats", "meta", "report"):
+                    try:
+                        d[f] = json.loads(d.get(f) or "{}")
+                    except Exception:
+                        d[f] = {}
+                return self._json(d)
+            if sub == "assets":
+                return self._json({"rows": db.get_assets(tid, one("kind") or None, one("q"))})
+            if sub == "ports":
+                return self._json({"rows": db.get_ports(tid)})
+            if sub == "vulns":
+                return self._json({"rows": db.get_vulns(tid, one("severity"), one("q"))})
+            if sub == "logs":
+                return self._json({"rows": db.get_logs(tid, int(one("since", "0") or 0))})
+            if sub == "report":
+                fmt = one("format", "html")
+                files = {"html": "report.html", "md": "report.md", "json": "report.json"}
+                f = Path(t["workdir"]) / files.get(fmt, "report.html")
+                if not f.is_file():
+                    return self._err("报告尚未生成（任务完成后可用）", 404)
+                ctype = {"html": "text/html; charset=utf-8", "md": "text/markdown; charset=utf-8",
+                         "json": "application/json; charset=utf-8"}[fmt]
+                extra = {}
+                if fmt != "html":
+                    extra["Content-Disposition"] = f'attachment; filename="reconflow-{t["domain"]}-report.{fmt}"'
+                return self._send(200, f.read_bytes(), ctype, extra)
+        return self._err("not found", 404)
+
+    # ------------------------------------------------------------ POST / DELETE
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        path = u.path
+        b = self._body()
+        if path == "/api/projects":
+            name = (b.get("name") or "").strip()
+            domain = normalize_domain(b.get("domain", ""))
+            profile = b.get("profile", "hw")
+            authorized = bool(b.get("authorized"))
+            if not name:
+                return self._err("请输入项目名称")
+            if not valid_domain(domain):
+                return self._err("请输入合法的根域名（如 example.com）")
+            if not authorized:
+                return self._err("必须确认已获得目标授权后才能启动扫描", 403)
+            if profile not in PROFILES:
+                profile = "hw"
+            pid = db.create_project(name, domain, b.get("description", ""), profile, 1)
+            project = db.get_project(pid)
+            try:
+                tid = MANAGER.start(project, profile)
+            except Exception as e:
+                return self._err(str(e), 400)
+            return self._json({"project_id": pid, "task_id": tid, "message": "扫描已启动"}, 201)
+        if path == "/api/tasks":
+            pid = int(b.get("project_id") or 0)
+            project = db.get_project(pid)
+            if not project:
+                return self._err("项目不存在", 404)
+            if not b.get("authorized", True):
+                return self._err("必须确认授权", 403)
+            project["authorized"] = 1
+            try:
+                tid = MANAGER.start(project, b.get("profile", project.get("profile", "hw")))
+            except Exception as e:
+                return self._err(str(e), 400)
+            return self._json({"task_id": tid, "message": "扫描已启动"}, 201)
+        if path.startswith("/api/tasks/") and path.endswith("/cancel"):
+            try:
+                tid = int(path.split("/")[3])
+            except Exception:
+                return self._err("bad id")
+            return self._json({"ok": MANAGER.cancel(tid), "message": "已请求取消"})
+        return self._err("not found", 404)
+
+    def do_DELETE(self):
+        u = urllib.parse.urlparse(self.path)
+        path = u.path
+        if path.startswith("/api/tasks/"):
+            try:
+                tid = int(path.split("/")[3])
+            except Exception:
+                return self._err("bad id")
+            if MANAGER.is_running(tid):
+                return self._err("请先取消运行中的任务再删除", 409)
+            db.delete_task(tid)
+            return self._json({"ok": True})
+        if path.startswith("/api/projects/"):
+            try:
+                pid = int(path.split("/")[3])
+            except Exception:
+                return self._err("bad id")
+            running = [t for t in db.get_tasks(pid) if t["status"] in ("queued", "running")]
+            if running:
+                return self._err("该项目有运行中的任务", 409)
+            db.delete_project(pid)
+            return self._json({"ok": True})
+        return self._err("not found", 404)
+
+
+def find_port(start=8848):
+    import socket
+    for p in range(start, start + 20):
+        try:
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", p))
+                return p
+        except OSError:
+            continue
+    return start
+
+
+def main():
+    db.init()
+    port = find_port(int(sys.argv[1]) if len(sys.argv) > 1 else 8848)
+    url = f"http://127.0.0.1:{port}/"
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv.daemon_threads = True
+    print(f"ReconFlow 平台已启动: {url}")
+    print(f"引擎: Python {sys.version.split()[0]} | 数据库: {db.DB_PATH}")
+    print("按 Ctrl+C 停止服务")
+    threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever(poll_interval=0.3)
+    except KeyboardInterrupt:
+        print("\n平台已停止")
+        srv.shutdown()
+
+
+if __name__ == "__main__":
+    main()

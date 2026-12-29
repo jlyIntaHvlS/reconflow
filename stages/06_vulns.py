@@ -33,6 +33,16 @@ ctx = {
     "dns": [{"host": h["host"], "cname": h.get("cname", ""), "ips": h.get("ips", [])} for h in hosts],
     "wildcard": meta.get("wildcard", False), "axfr": meta.get("axfr", ""),
 }
+# 防御性兜底：即便上游存活阶段异常，也保证根域接受一次基础检测
+if not ctx["alive"]:
+    from common import http_fetch
+    from fingerprint import detect
+    r = http_fetch(f"https://{root}", timeout=cfg["timeout"])
+    if r["ok"] and r["status"]:
+        ctx["alive"] = [{"url": r["url"], "status": r["status"], "headers": r["headers"],
+                         "body": r["body"], "title": r["title"], "server": r["server"],
+                         "tech": detect(r), "methods_allow": ""}]
+        log("warn", "上游存活结果为空，已对根域补充基础检测")
 vulns = evaluate(ctx)
 log("ok", f"内置规则引擎产出 {len(vulns)} 条风险项")
 progress("vulns", 50, "特征规则匹配完成")

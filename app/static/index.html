@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReconFlow · HW 标准自动化渗透测试平台</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app">
+  <!-- ===================== 顶栏 ===================== -->
+  <header class="topbar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <circle cx="20" cy="20" r="17" stroke="currentColor" stroke-width="1.6" opacity=".45"/>
+        <circle cx="20" cy="20" r="11" stroke="currentColor" stroke-width="1.4" opacity=".65"/>
+        <circle cx="20" cy="20" r="4" fill="currentColor"/>
+        <path d="M20 3v7M20 30v7M3 20h7M30 20h7" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M20 20 L33 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="30" cy="11" r="2" fill="currentColor"/>
+      </svg>
+      <div>
+        <div class="brand-name">RECON<span>FLOW</span></div>
+        <div class="brand-sub">HW 标准 · 自动化渗透测试平台</div>
+      </div>
+    </div>
+    <div class="top-right">
+      <div class="status-pill"><span class="dot dot-green"></span><span>引擎在线</span></div>
+      <div class="status-pill" id="toolsPill" title="已就绪的外部扫描工具"><span class="dot dot-blue"></span><span>工具链 0/10</span></div>
+      <div class="status-pill muted" id="versionPill">v2.0.0</div>
+      <button class="icon-btn" id="themeBtn" title="切换主题">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="body">
+    <!-- ===================== 侧栏 ===================== -->
+    <aside class="sidebar">
+      <section class="panel create-panel">
+        <div class="panel-title"><span class="ttl">新建评估</span><span class="badge-soft">NEW SCAN</span></div>
+        <label class="field-label">项目名称</label>
+        <input id="projName" class="input" placeholder="例如：2026 护网备战 · 外部暴露面" autocomplete="off">
+        <label class="field-label">目标域名</label>
+        <input id="domain" class="input mono" placeholder="example.com" autocomplete="off" spellcheck="false">
+        <label class="field-label">评估档位</label>
+        <div class="profile-row" id="profileRow">
+          <button class="profile" data-p="quick">快速核验</button>
+          <button class="profile active" data-p="hw">HW 标准</button>
+          <button class="profile" data-p="deep">深度摸排</button>
+        </div>
+        <div class="profile-desc" id="profileDesc">被动情报 + DNS 爆破 + 高危端口 + 全量敏感路径 + 漏洞规则引擎</div>
+        <label class="auth-check">
+          <input type="checkbox" id="authorized">
+          <span>我确认对该目标拥有<strong>书面授权</strong>，并同意仅在授权范围内进行无害探测</span>
+        </label>
+        <button class="btn-primary" id="startBtn">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          开始扫描
+        </button>
+        <div class="form-msg" id="formMsg"></div>
+      </section>
+
+      <section class="panel projects-panel">
+        <div class="panel-title"><span class="ttl">项目 / 任务</span><span class="count" id="projCount">0</span></div>
+        <div class="project-list" id="projectList">
+          <div class="empty-mini">暂无项目，填写左侧信息开始第一次评估</div>
+        </div>
+      </section>
+
+      <div class="side-foot">
+        <div class="side-foot-title">流水线（HW 自查口径）</div>
+        <div class="flow-mini" id="flowMini"></div>
+        <div class="disclaimer">仅用于已获授权的目标。全部动作由脚本触发，无利用、无爆破、无破坏性载荷。</div>
+      </div>
+    </aside>
+
+    <!-- ===================== 主区 ===================== -->
+    <main class="main">
+      <div id="welcome" class="welcome">
+        <div class="welcome-art">
+          <svg viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="1">
+            <circle cx="100" cy="100" r="88" opacity=".18"/><circle cx="100" cy="100" r="64" opacity=".25"/>
+            <circle cx="100" cy="100" r="40" opacity=".35"/><circle cx="100" cy="100" r="6" fill="currentColor" stroke="none"/>
+            <path d="M100 12v176M12 100h176" opacity=".18"/>
+            <path d="M100 100 L165 48" stroke-width="2" opacity=".8"/><circle cx="165" cy="48" r="4" fill="currentColor" stroke="none"/>
+            <circle cx="42" cy="146" r="3" fill="currentColor" stroke="none" opacity=".6"/>
+            <circle cx="146" cy="158" r="3" fill="currentColor" stroke="none" opacity=".6"/>
+          </svg>
+        </div>
+        <h2>从一次输入，到一份 HW 标准报告</h2>
+        <p>输入项目名称与域名，平台自动完成：子域名枚举 → DNS 归一 → 存活与指纹 → 端口服务 → 敏感路径 → 漏洞检测 → 风险报告。</p>
+        <div class="welcome-cards">
+          <div><b>7</b><span>自动化阶段</span></div>
+          <div><b>40+</b><span>HW 检测规则</span></div>
+          <div><b>5</b><span>风险等级</span></div>
+          <div><b>3</b><span>报告格式</span></div>
+        </div>
+      </div>
+
+      <div id="workspace" class="workspace hidden">
+        <!-- 任务头 -->
+        <div class="task-head">
+          <div class="task-title">
+            <h1 id="taskTitle">—</h1>
+            <div class="task-meta"><span id="taskDomain" class="mono">—</span><span class="sep">·</span>
+              <span id="taskProfile">—</span><span class="sep">·</span><span id="taskTime">—</span></div>
+          </div>
+          <div class="task-actions">
+            <span class="status-badge" id="taskStatus">准备中</span>
+            <button class="btn-ghost" id="reportBtn">查看报告</button>
+            <button class="btn-ghost danger" id="cancelBtn">停止</button>
+          </div>
+        </div>
+        <div class="progress-wrap"><div class="progress-bar"><div id="progressFill"></div></div><span id="progressText">0%</span></div>
+
+        <!-- 阶段流水线 -->
+        <div class="stage-flow" id="stageFlow"></div>
+
+        <!-- 统计卡 -->
+        <div class="stat-grid">
+          <div class="stat-card"><div class="stat-num" id="stSubs">0</div><div class="stat-lbl">子域名资产</div><div class="stat-icon">◈</div></div>
+          <div class="stat-card"><div class="stat-num" id="stAlive">0</div><div class="stat-lbl">存活 Web 资产</div><div class="stat-icon">◉</div></div>
+          <div class="stat-card"><div class="stat-num" id="stPorts">0</div><div class="stat-lbl">开放端口</div><div class="stat-icon">⇄</div></div>
+          <div class="stat-card"><div class="stat-num" id="stPaths">0</div><div class="stat-lbl">敏感路径命中</div><div class="stat-icon">⌕</div></div>
+          <div class="stat-card accent"><div class="stat-num" id="stVulns">0</div><div class="stat-lbl">风险项</div><div class="stat-icon">⚠</div></div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="tabs" id="tabs">
+          <button class="tab active" data-tab="overview">总览</button>
+          <button class="tab" data-tab="assets">资产清单 <span class="tab-count" id="tcAssets">0</span></button>
+          <button class="tab" data-tab="ports">端口服务 <span class="tab-count" id="tcPorts">0</span></button>
+          <button class="tab" data-tab="vulns">漏洞风险 <span class="tab-count" id="tcVulns">0</span></button>
+          <button class="tab" data-tab="report">评估报告</button>
+        </div>
+
+        <!-- 总览 -->
+        <section class="tab-pane active" id="pane-overview">
+          <div class="two-col">
+            <div class="panel-box">
+              <div class="box-head"><span>风险分布</span><span class="box-sub" id="riskSub">按严重性</span></div>
+              <div class="risk-bars" id="riskBars"></div>
+              <div class="risk-cats" id="riskCats"></div>
+            </div>
+            <div class="panel-box">
+              <div class="box-head"><span>关键发现</span><span class="box-sub">按严重性排序</span></div>
+              <div class="top-findings" id="topFindings"><div class="empty-mini">扫描进行中，风险项将实时出现</div></div>
+            </div>
+          </div>
+          <div class="panel-box terminal-box">
+            <div class="box-head"><span>实时扫描日志</span>
+              <div class="box-actions"><span class="live-dot"></span><span id="logCount">0 条</span></div></div>
+            <div class="terminal" id="terminal"><div class="term-line muted">等待引擎输出…</div></div>
+          </div>
+        </section>
+
+        <!-- 资产 -->
+        <section class="tab-pane" id="pane-assets">
+          <div class="toolbar">
+            <div class="chip-row" id="assetKinds">
+              <button class="chip active" data-k="">全部</button>
+              <button class="chip" data-k="subdomain">子域名</button>
+              <button class="chip" data-k="host">DNS 解析</button>
+              <button class="chip" data-k="url">存活 Web</button>
+              <button class="chip" data-k="path">敏感路径</button>
+            </div>
+            <input class="input search" id="assetSearch" placeholder="搜索域名 / 标题 / IP">
+            <span class="toolbar-info" id="assetCount">0 条</span>
+          </div>
+          <div class="table-wrap"><table id="assetTable"><thead><tr>
+            <th style="width:70px">类型</th><th>资产</th><th style="width:150px">IP / 状态</th><th>标题 / 指纹</th><th style="width:130px">来源</th>
+          </tr></thead><tbody></tbody></table></div>
+        </section>
+
+        <!-- 端口 -->
+        <section class="tab-pane" id="pane-ports">
+          <div class="toolbar"><span class="toolbar-info">开放端口与服务识别结果</span><span class="toolbar-info" id="portCount">0 条</span></div>
+          <div class="table-wrap"><table id="portTable"><thead><tr>
+            <th>主机</th><th style="width:90px">端口</th><th style="width:150px">服务</th><th>风险提示</th><th>Banner</th>
+          </tr></thead><tbody></tbody></table></div>
+        </section>
+
+        <!-- 漏洞 -->
+        <section class="tab-pane" id="pane-vulns">
+          <div class="toolbar">
+            <div class="chip-row" id="sevChips">
+              <button class="chip active" data-s="">全部</button>
+              <button class="chip sev-严重" data-s="严重">严重</button>
+              <button class="chip sev-高危" data-s="高危">高危</button>
+              <button class="chip sev-中危" data-s="中危">中危</button>
+              <button class="chip sev-低危" data-s="低危">低危</button>
+              <button class="chip" data-s="信息">信息</button>
+            </div>
+            <input class="input search" id="vulnSearch" placeholder="搜索风险 / 资产 / 规则">
+            <span class="toolbar-info" id="vulnCount">0 条</span>
+          </div>
+          <div class="table-wrap"><table id="vulnTable"><thead><tr>
+            <th style="width:76px">等级</th><th style="width:280px">风险项</th><th>资产 / URL</th><th style="width:130px">分类</th><th style="width:80px">可信度</th>
+          </tr></thead><tbody></tbody></table></div>
+          <div class="vuln-detail hidden" id="vulnDetail"></div>
+        </section>
+
+        <!-- 报告 -->
+        <section class="tab-pane" id="pane-report">
+          <div class="report-hero">
+            <div><h2>互联网暴露面安全评估报告</h2>
+              <p>HW 备战口径交付物：执行摘要 · 资产暴露面 · 风险明细（含证据与整改建议）· 整改优先级 · 方法论</p></div>
+            <div class="report-btns">
+              <button class="btn-primary small" id="openReport">打开 HTML 报告</button>
+              <button class="btn-ghost" id="dlMd">下载 Markdown</button>
+              <button class="btn-ghost" id="dlJson">下载 JSON</button>
+            </div>
+          </div>
+          <div class="report-summary" id="reportSummary"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -386,10 +386,14 @@ def evaluate(ctx: dict) -> list:
     ctx.setdefault("root", "")
     g = globals()
     out, seen = [], set()
+    # 配置基线类问题按「资产」去重（同一个站点的 http/https 只报一条），
+    # 具体暴露点/漏洞仍按 URL 逐条留证。
+    asset_level = ("RF-HDR-", "RF-CORS-", "RF-INFO-", "RF-COOKIE-", "RF-TLS-05",
+                   "RF-METHOD-", "RF-LEAK-05", "RF-ADMIN-01")
     for name in sorted(k for k in g if k.startswith("rule_") and callable(g[k])):
         try:
             for v in g[name](ctx):
-                key = (v["rule"], v["asset"], v["url"])
+                key = (v["rule"], v["asset"]) if v["rule"].startswith(asset_level) else (v["rule"], v["asset"], v["url"])
                 if key not in seen:
                     seen.add(key)
                     out.append(v)

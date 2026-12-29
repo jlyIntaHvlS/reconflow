@@ -204,7 +204,7 @@ td{{padding:10px 12px;border-top:1px solid var(--line);vertical-align:top}}
 .fix{{color:#7fd1a4;font-size:12px;margin-top:4px}}
 .note{{background:#1a2233;border:1px solid var(--line);border-left:3px solid #f5c518;padding:14px 18px;border-radius:6px;color:var(--muted)}}
 footer{{margin-top:50px;color:var(--muted);font-size:12px;text-align:center}}
-@media print{{body{{background:#fff;color:#111}}--panel,#1b2333{{background:#fff!important}}th,.card,table{{background:#fff!important;color:#111!important}}}}
+@media print{{body{{background:#fff;color:#111}}.hero,table,.card,.note{{background:#fff!important;color:#111!important}}th{{background:#eef2f8!important;color:#111!important}}td,.sub,.mono{{color:#222!important}}}}
 </style></head><body><div class="wrap">
 <div class="hero"><div style="color:var(--accent);letter-spacing:3px;font-size:12px">RECONFLOW · HW STANDARD ASSESSMENT</div>
 <h1>互联网暴露面安全评估报告</h1><div style="color:var(--muted)">授权范围内的自动化黑盒侦察与风险摸排</div>

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 from urllib.parse import urlparse
@@ -32,19 +33,24 @@ base_map = {}
 for r in sorted(alive, key=lambda x: (not x["url"].startswith("https://"), x["url"])):
     base_map.setdefault(r["host"], r["url"].rstrip("/"))
 web_ports = {int(p["port"]) for p in ports if int(p["port"]) in (80, 443, 8000, 8080, 8081, 8088, 8443, 8888, 9000, 7001, 5601, 9200)}
-for p in ports:
-    port = int(p["port"])
-    if port in web_ports and p["host"] not in base_map:
-        scheme = "https" if port in (443, 8443) else "http"
-        base_map.setdefault(p["host"], f"{scheme}://{p['host']}:{port}")
-bases = list(base_map.values())[:8 if a.profile != "quick" else 4]
+# IP 形式的基点常被 CDN/WAF 统一拦截，噪声大；仅深度档限量补充
+ip_bases = []
+if a.profile == "deep":
+    for p in ports:
+        port = int(p["port"])
+        if port in web_ports and p["host"] not in base_map and re.match(r"^\d+\.\d+\.\d+\.\d+$", p["host"] or ""):
+            scheme = "https" if port in (443, 8443) else "http"
+            ip_bases.append(f"{scheme}://{p['host']}:{port}")
+bases = list(base_map.values())[:8 if a.profile != "quick" else 4] + ip_bases[:2]
 if not bases:
     bases = [f"https://{root}"]
 log("info", f"{len(bases)} 个探测基点 × {len(paths)} 条路径")
 
 results = []
+ffuf_done = False
 # ---------------------------------------------------------------- ffuf
 if tool("ffuf") and a.profile != "quick":
+    ffuf_done = True
     for i, b in enumerate(bases):
         out_file = str(Path(work) / f".ffuf.{i}.json")
         rc, out, err = run_tool(["ffuf", "-u", f"{b}/FUZZ", "-w", str(dict_file),
@@ -63,16 +69,37 @@ if tool("ffuf") and a.profile != "quick":
     # 补齐命中项的正文（规则匹配需要）
     def enrich(r):
         return http_fetch(r["url"], timeout=cfg["timeout"], follow=False)
-    for r, resp in parallel(enrich, results[:200], workers=15, limiter=common.RateLimiter(cfg["rps"])):
+    for r, resp in parallel(enrich, results, workers=15, limiter=common.RateLimiter(cfg["rps"])):
         if isinstance(resp, dict) and "_error" not in resp:
             r["body"] = resp["body"][:60000]
             r["title"] = resp["title"]
             r["length"] = resp["length"] or r["length"]
+    # WAF 统一响应 / 软 404 过滤：宁可少报，也不把 403 拦截页当「敏感文件暴露」
+    baselines = {}
+    for b in bases:
+        rr = http_fetch(f"{b}/rf-nonexistent-{root.replace('.','')}-9f3a", timeout=cfg["timeout"], follow=False)
+        baselines[b] = (rr["status"], rr["length"], rr["body"][:400])
+    def valid(r):
+        if r["status"] in (401, 403):
+            return False
+        b = next((x for x in bases if r["url"].startswith(x + "/")), None)
+        if not b:
+            return True
+        bs, bl, bb = baselines[b]
+        if r["status"] == bs and abs(r["length"] - bl) <= max(60, bl * 0.05):
+            return False
+        if bb and r["body"][:400] == bb:
+            return False
+        return True
+    before = len(results)
+    results = [r for r in results if valid(r)]
+    if before - len(results):
+        log("info", f"过滤 WAF 统一响应 / 软 404 噪声 {before - len(results)} 条，保留有效命中 {len(results)} 条")
 else:
     log("info", "使用内置并发 HTTP 路径探测")
 
 # ---------------------------------------------------------------- 内置兜底
-if not results:
+if not results and not ffuf_done:
     jobs = [(b, p) for b in bases for p in paths]
     def job(bp):
         b, p = bp
@@ -90,7 +117,7 @@ if not results:
             progress("paths", 5 + 85 * done / max(1, len(jobs)), f"已探测 {done}/{len(jobs)}")
         if isinstance(r, dict) and "_error" in r:
             continue
-        if r["status"] not in (200, 204, 206, 301, 302, 401, 403) or r["status"] == 0:
+        if r["status"] not in (200, 204, 206, 301, 302):
             continue
         bs, bl = baseline.get(b, (404, 0))
         if r["status"] == bs and abs(r["length"] - bl) <= max(60, bl * 0.05):
@@ -101,11 +128,16 @@ if not results:
                         "title": r["title"], "body": r["body"][:60000], "source": "http-probe"})
 
 # ---------------------------------------------------------------- 归一化
+# 范围复核：只允许目标根域/子域，或本次已解析出的授权 IP
+allowed_ips = set()
+ipfile = Path(work) / "ips.txt"
+if ipfile.exists():
+    allowed_ips = {x.strip() for x in ipfile.read_text(encoding="utf-8").splitlines() if x.strip()}
 seen, uniq = set(), []
 for r in results:
-    if not common.in_scope(urlparse(r["url"]).hostname or "", root, allow_private=True):
-        # 端口扫描可能引入 IP 形式目标，允许其作为本次授权范围的解析结果
-        pass
+    h = urlparse(r["url"]).hostname or ""
+    if not (common.in_scope(h, root) or h in allowed_ips):
+        continue
     if r["url"] in seen:
         continue
     seen.add(r["url"])

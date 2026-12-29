@@ -44,9 +44,22 @@ add([root], "根域")
 # ---------------------------------------------------------------- 被动源 1: subfinder
 if cfg["sub_sources"] and tool("subfinder"):
     log("info", "调用 subfinder 被动枚举")
-    rc, out, err = run_tool(["subfinder", "-d", root, "-silent", "-timeout", "8", "-max-time", "90"], timeout=110)
+    tmo = {"quick": 75, "hw": 90, "deep": 90}[a.profile]
+    # subfinder -max-time 单位为分钟；外层再设硬超时
+    rc, out, err = run_tool(["subfinder", "-d", root, "-silent", "-timeout", "8", "-max-time", "1"], timeout=tmo)
     n = add(out.splitlines(), "subfinder")
     log("ok", f"subfinder 发现 {n} 个子域名" + (f"（{err.strip()[:80]}）" if rc not in (0,) and err.strip() else ""))
+    # 被动源偶发限流时，用 amass passive 兜底，避免子域阶段空手而归
+    if n == 0 and tool("amass") and a.profile != "quick":
+        log("info", "subfinder 无结果，改用 amass passive 补充")
+        prefix = str(Path(work) / ".amass")
+        rc2, out2, err2 = run_tool(["amass", "enum", "-passive", "-d", root, "-timeout", "1", "-oA", prefix], timeout=90)
+        lines = out2.splitlines()
+        af = Path(prefix + ".txt")
+        if af.is_file():
+            lines += af.read_text(encoding="utf-8", errors="replace").splitlines()
+        n2 = add(lines, "amass passive")
+        log("ok", f"amass passive 发现 {n2} 个子域名")
 else:
     log("warn", "subfinder 不可用或档位跳过，改用内置被动源")
 progress("subdomain", 15, "被动情报源")
@@ -57,7 +70,7 @@ def crtsh():
             f"https://crt.sh/?q={root}&output=json"]
     out = []
     for u in urls:
-        r = http_fetch(u, timeout=10)
+        r = http_fetch(u, timeout=6)
         if not r["ok"] or not r["body"].strip().startswith("["):
             continue
         try:
@@ -71,17 +84,17 @@ def crtsh():
 
 
 def hackertarget():
-    r = http_fetch(f"https://api.hackertarget.com/hostsearch/?q={root}", timeout=10)
+    r = http_fetch(f"https://api.hackertarget.com/hostsearch/?q={root}", timeout=6)
     return [l.split(",", 1)[0] for l in r["body"].splitlines() if "," in l]
 
 
 def rapiddns():
-    r = http_fetch(f"https://rapiddns.io/subdomain/{root}?full=1", timeout=10)
+    r = http_fetch(f"https://rapiddns.io/subdomain/{root}?full=1", timeout=6)
     return re.findall(r"[\w.-]+\." + re.escape(root), r["body"], re.I)
 
 
 def anubis():
-    r = http_fetch(f"https://jldc.me/anubis/subdomains/{root}", timeout=10)
+    r = http_fetch(f"https://jldc.me/anubis/subdomains/{root}", timeout=6)
     try:
         return [x for x in json.loads(r["body"]) if isinstance(x, str)]
     except Exception:
@@ -135,11 +148,71 @@ else:
     log("info", "快速核验档位跳过 DNS 字典爆破")
 progress("subdomain", 75, "结果归一化")
 
-# ---------------------------------------------------------------- 收尾
-subs = [{"domain": d, "source": s, "root": root} for d, s in sorted(found.items())]
-if len(subs) > cfg["max_subs"]:
-    log("warn", f"子域名数 {len(subs)} 超出档位上限 {cfg['max_subs']}，按来源优先级截断")
-    subs = subs[:cfg["max_subs"]]
+# ---------------------------------------------------------------- 收尾：智能排序 + 可解析性优先
+# 被动源常掺入大量示例/随机子域（CT 日志噪声），必须按资产价值排序后再截断，
+# 并对高分候选做一次并发解析验证，保证根域与真实资产进入后续流水线。
+COMMON = {"www", "www2", "m", "api", "admin", "mail", "vpn", "oa", "sso", "portal", "app",
+          "web", "login", "dev", "test", "git", "jenkins", "db", "redis", "es", "cdn",
+          "static", "assets", "img", "file", "upload", "pay", "order", "user", "member",
+          "manage", "console", "monitor", "nacos", "actuator", "swagger", "auth", "open",
+          "gw", "gateway", "service", "svc", "shop", "mall", "crm", "erp", "bi", "data"}
+
+def score(d):
+    if d == root:
+        return 100000
+    label = d[: -len(root)].rstrip(".")
+    src = found.get(d, "")
+    s = 3000 if src == "DNS 字典爆破" else 0
+    if label in COMMON:
+        s += 6000
+    elif label.split(".")[0] in COMMON:
+        s += 2500
+    s += max(0, 300 - len(label) * 5)
+    if label.isdigit():
+        s -= 800
+    if re.search(r"\d{6,}", label):
+        s -= 600
+    if len(label) > 24:
+        s -= 500
+    if re.search(r"[a-z]{3,}\d{4,}|\d{4,}[a-z]{3,}", label):
+        s -= 400
+    return s
+
+ordered = sorted(found.items(), key=lambda kv: -score(kv[0]))
+shortlist = ordered[:max(60, int(cfg["max_subs"] * 1.5))]
+log("info", f"候选 {len(found)} 个，对前 {len(shortlist)} 个高价值候选做解析验证")
+probe = parallel(lambda kv: bool(resolve_v4(kv[0], timeout=1.2)), shortlist,
+                 workers=min(cfg["workers"] * 2, 60), limiter=common.RateLimiter(120))
+verified = [kv for kv, ok in probe if ok and not isinstance(ok, dict)]
+rest = [kv for kv, ok in probe if not ok or isinstance(ok, dict)] + ordered[len(shortlist):]
+
+def is_noise(d):
+    """证书透明日志里常见的一次性/随机示例子域，不是真实资产。"""
+    if d == root:
+        return False
+    label = d[: -len(root)].rstrip(".")
+    if label.isdigit() or len(label) > 24:
+        return True
+    if re.search(r"\d{6,}", label) or re.search(r"[a-z]{3,}\d{4,}|\d{4,}[a-z]{3,}", label):
+        return True
+    if re.fullmatch(r"[0-9a-f]{16,}", label):
+        return True
+    return False
+
+# subfinder 对被大量用作示例/测试的域会吐出上万条证书日志脏数据；
+# 判定为异常海量源时，只采信「可解析」与「常见业务词/字典爆破」条目。
+subfinder_n = sum(1 for s in found.values() if s == "subfinder")
+noisy_source = subfinder_n > 5000
+if noisy_source:
+    log("warn", f"被动源返回 {subfinder_n} 条异常海量结果（疑似证书日志噪声域），仅采信可解析与高价值条目")
+clean_rest = [kv for kv in rest if not is_noise(kv[0]) and (not noisy_source or score(kv[0]) >= 2500)]
+chosen = (verified + clean_rest)[:cfg["max_subs"]]
+if root not in [d for d, _ in chosen]:
+    chosen.insert(0, (root, "根域"))
+    chosen = chosen[:cfg["max_subs"]]
+log("ok", f"解析验证通过 {len(verified)} 个高价值资产；剔除 CT 随机噪声 {len(rest) - len(clean_rest)} 条，最终保留 {len(chosen)} 个")
+
+subs = [{"domain": d, "source": s, "root": root} for d, s in chosen]
 save_data(work, "subs.json", subs)
 (Path(work) / "subdomains.txt").write_text("\n".join(s["domain"] for s in subs) + "\n", encoding="utf-8")
 save_data(work, "wildcard.json", {"wildcard": wildcard})

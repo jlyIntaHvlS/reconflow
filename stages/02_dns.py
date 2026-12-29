@@ -58,6 +58,10 @@ for it, r in results:
         rows.append({"host": it["domain"], "ips": [], "cname": "", "source": it.get("source", "")})
 progress("dns", 65, "C 段聚合与 CDN 识别")
 
+# 根域兜底：任何情况下根域都应进入资产库并参与后续端口/存活探测
+if root not in [r["host"] for r in rows]:
+    rows.append({"host": root, "ips": resolve_v4(root, timeout=2), "cname": "", "source": "根域兜底"})
+
 # ---------------------------------------------------------------- C 段 / CDN
 csegments = Counter()
 cdn_count = 0

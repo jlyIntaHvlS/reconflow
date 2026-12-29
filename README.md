@@ -1,52 +1,108 @@
-# reconflow · 网络安全资产侦察流水线
+# ReconFlow · 超级网络安全扫描平台
 
-个人渗透测试前置资产梳理流水线：**子域名枚举 → 存活与端口 → 敏感资产 → 结果汇总**。
-仓库为 **Private**，内含扫描策略与凭据引用，请勿公开。
+**输入项目名称 + 域名，一键完成 HW（护网）标准 / 渗透测试标准的自动化侦察与漏洞摸排，输出可直接交付的评估报告。**
 
-## 目录
+平台 UI 是唯一入口：所有扫描动作由后端按序触发独立 Python 阶段脚本，界面只负责创建项目、展示实时进度与结果、导出报告。
+代码全部为 Python（零第三方依赖），外部工具可用时自动增强，缺失时内置引擎兜底。
+
+---
+
+## 一、快速开始
+
+1. 双击 `启动平台.command`（macOS），终端出现启动提示后浏览器自动打开 `http://127.0.0.1:8848/`。
+2. 左侧填写 **项目名称**、**目标域名**，选择档位，勾选 **授权确认**，点击 **开始扫描**。
+3. 主区实时显示 7 阶段流水线进度、扫描日志、资产与风险统计；完成后在「评估报告」页打开 HTML 报告或下载 Markdown / JSON。
+
+命令行等价方式：`python3 app/server.py 8848`（端口可改，占用时自动顺延）。服务只监听 `127.0.0.1`。
+
+> 仓库内另保留早期轻量控制台（`start.sh`，端口 8899，调用旧版 bash 流水线）；本平台为默认与推荐入口，两者互不冲突。
+
+### 三档说明
+
+| 档位 | 适用 | 子域 | 端口 | 路径 | 漏洞 |
+| --- | --- | --- | --- | --- | --- |
+| 快速核验 | 快速看暴露面 | 被动情报 | 12 个高危端口 | Top 40 | 内置规则 |
+| HW 标准（默认） | 护网前自查 | 被动情报 + DNS 字典爆破 | 40 个高危/常见端口 | 全量 130+ | 内置规则 + nuclei（若装） |
+| 深度摸排 | 全面资产测绘 | 全量 + 更长超时 | 1-1024 + 扩展端口 | 全量 | 内置规则 + nuclei |
+
+速率、并发、超时、目标数量上限均按档位约束；任务可随时「停止」，已发现结果保留。
+
+---
+
+## 二、流水线与 HW 标准映射
+
+| # | 阶段 | 主要动作 | 对应 HW / 渗透测试检查项 |
+| --- | --- | --- | --- |
+| 0 | 授权与范围校验 | 强制授权确认、锁定根域及子域、拒绝内网/回环、工具链自检 | 授权与范围界定 |
+| 1 | 子域名枚举 | subfinder、证书透明日志、HackerTarget、RapidDNS、Anubis、DNS 字典爆破、泛解析检测、智能排序与解析验证 | 互联网暴露面梳理、影子资产发现 |
+| 2 | DNS 归一 | A/CNAME/NS/MX/TXT、AXFR 检测、C 段聚合、CDN 识别 | 资产梳理、攻击路径预判 |
+| 3 | 存活与指纹 | httpx + 内置 HTTP 双协议探测、标题/状态码/响应头、Wappalyzer 式指纹、TLS/证书核查 | Web 资产识别、指纹库、传输保密性 |
+| 4 | 端口与服务 | nmap/naabu 优先，内置 TCP connect + banner 兜底，服务映射 | 端口扫描、服务识别、高危端口收敛 |
+| 5 | 敏感路径 | ffuf 优先，内置并发探测 + 软 404 过滤，专项字典 130+ | 敏感信息清理、未授权访问、管理后台暴露 |
+| 6 | 漏洞检测 | 内置 HW 规则引擎 + 可选 nuclei（限定 severity、排除 dos/fuzz/bruteforce/headless） | 漏洞扫描、渗透测试、基线检查、口令入口排查 |
+| 7 | 报告生成 | 风险评级、证据链、修复建议、整改优先级，输出 HTML/MD/JSON | 检查范围及结果上传附件、整改闭环 |
+
+### 内置检测覆盖（40+ 规则）
+
+- **互联网暴露面**：高危端口（Redis/ES/Docker API/RDP/SMB/数据库等）、影子/测试/默认页面、管理后台与登录入口
+- **未授权访问**：Actuator/HeapDump、Swagger、Druid、Nacos、Jenkins、Tomcat Manager、WebLogic console、phpMyAdmin、Solr、ES `_cat`、Kibana、Grafana、MinIO
+- **敏感信息泄露**：`.env`/`.git`/`web.config`/备份包/数据库 dump、页面密钥与凭据特征、目录列表、堆栈与报错、phpinfo
+- **安全配置缺陷**：CSP/HSTS/X-Frame-Options/nosniff/Referrer-Policy、Cookie 属性、CORS 任意源、危险 HTTP 方法、版本泄露
+- **已知高危漏洞**：组件指纹 → 版本比对（Apache 2.4.49/2.4.50、Struts2、ThinkPHP、WebLogic、Jenkins、Confluence、ProxyLogon、Spring4Shell、Shiro、Nacos、泛微/致远/用友等），标注「疑似需验证」
+- **传输与证书**：证书过期/临期/自签名、TLS 1.0/1.1、明文 HTTP 访问
+- **域名与解析**：子域接管线索（CNAME 指向云服务商且无 A 记录）、DNS 泛解析、AXFR 未限制
+
+每条风险含：严重性（严重/高危/中危/低危/信息）、分类、资产与 URL、规则编号、CVE/CWE/OWASP 映射、描述、**证据**、**整改建议**、可信度（确认/疑似）、CVSS 参考值。
+
+---
+
+## 三、架构
 
 ```
-.
-├─ run.sh                 # 主入口：传域名一把梭
-├─ config.example.sh      # 配置样例（复制为 config.sh 再改，config.sh 不入库）
-├─ scripts/
-│  ├─ 01_subdomain.sh     # 子域名枚举（subfinder / amass）
-│  ├─ 02_alive_ports.sh   # 存活探测 + 端口扫描（httpx / nmap）
-│  ├─ 03_sensitive_assets.sh  # 目录爆破 + JS 接口提取 + 敏感路径检查（ffuf）
-│  └─ 04_merge_report.sh  # 合并去重，生成 report.md（三栏：子域名 / 接口 / 端口）
-├─ wordlists/             # 字典（pathdict.txt 等，可按需自行补充）
-└─ output/                # 扫描输出（不入库）
+UI（单页） ──HTTP API──> 平台服务 ──> SQLite（项目/任务/资产/端口/漏洞/日志/阶段）
+                            │
+                            └─> 编排器：按序以子进程触发 7 个独立阶段脚本
+                                        │ stdout NDJSON 事件流
+                                        └─> 实时落库 + 进度/日志推送给 UI
 ```
 
-## 依赖（macOS）
+- **零第三方依赖**：仅 Python 标准库（`http.server`/`sqlite3`/`urllib`/`ssl`/`socket`/`concurrent.futures`），双击即用。
+- **脚本化触发**：每个阶段是 `stages/` 下可独立执行的 Python 脚本，接受 `--work/--target/--profile/--stage`，输出 NDJSON 事件；编排器负责超时、取消、错误隔离（单阶段失败不阻断后续）。
+- **工具链自适应**：`subfinder`/`httpx`/`ffuf`/`nmap`/`naabu`/`nuclei`/`dig` 存在则调用增强，缺失时纯 Python 实现兜底，检测结果不因此出现空洞。
+- **数据落库**：SQLite WAL，任务、资产、端口、漏洞、日志、阶段状态全部持久化，刷新页面后可继续查看；项目可重复发起新任务做复测对比。
 
-已在本机装好（`~/.local/bin`）：subfinder v2.17.0、httpx v1.13.1、ffuf v2.3.0、amass v5.1.3、jq。
-`nmap` 没装也能跑：脚本会自动退回内置的 `scripts/portscan.py`（TCP 连接扫描兜底）。
-换机器时装法：`brew install subfinder amass nmap ffuf jq` + `go install github.com/projectdiscovery/httpx/cmd/httpx@latest`。
+### 目录
 
-## 本地控制台（Web UI）
-
-```bash
-./start.sh            # 起在 http://127.0.0.1:8899 （PORT=xxxx 可改端口）
+```
+app/        平台服务、数据层、编排器、静态 UI
+engine/     引擎公共库、指纹库与 CVE 映射、HW 漏洞规则库
+stages/     7 个独立阶段脚本（全部扫描动作由此触发）
+wordlists/  子域名字典、敏感路径字典、通用路径字典
+scripts/    旧版 bash 流水线（保留作 CLI 备用，平台不依赖）
+data/       SQLite 数据库（不入库）
+output/     每次任务的原始产物与报告（不入库）
 ```
 
-浏览器打开填域名点「开始扫描」，页面看进度/日志，完成后点「查看 report.md」。
+旧版命令行流水线仍可用：`./run.sh -d example.com`。
 
-## 用法
+---
 
-```bash
-cp config.example.sh config.sh     # 改域名、输出目录、端口、并发
-./run.sh -d 你的域名.com            # 跑完整流水线
-./run.sh -d 你的域名.com --skip-assets   # 只做枚举 + 存活端口
-./run.sh -h                        # 参数说明
+## 四、安全与合规
 
-环境变量：`MAX_SUBS=300`（httpx 最多探多少个域名，默认 1500）、`PATHDICT=wordlists/pathdict.txt`（目录爆破字典）。
-```
+- **仅用于你拥有或已获书面授权的目标**。UI 强制勾选授权确认，服务端再次校验；平台拒绝未授权启动。
+- 范围锁定：所有目标必须是输入根域或其子域（含其解析出的 IP），默认拒绝私有/回环/保留地址，防止 SSRF 打到内网或越界。
+- 全部动作均为**无害黑盒探测**：不做漏洞利用、不做口令爆破、不做 DoS、不执行破坏性载荷；nuclei 若启用会排除危险模板标签。
+- 疑似项须由安全工程师人工复核；报告不构成对目标系统安全性的保证。
+- 凭据一律走环境变量，不写入仓库或日志。
 
-输出：`output/<domain>/` 下 `subdomains.json`、`alive.json`、`ports.json`、`assets.json`、`report.md`。
+---
 
-## 安全声明
+## 五、常见问题
 
-**仅用于你拥有或已获书面授权的目标。** 本工具不内置任何绕过、隐匿或攻击载荷，
-只做被动/主动信息收集；使用前请确认授权范围。凭据一律走环境变量（`GITHUB_TOKEN` 等），
-不得写入仓库或日志。
+| 现象 | 说明 |
+| --- | --- |
+| 外部工具一个都没装 | 内置 Python 引擎独立完成全部 7 个阶段，功能不缺失，只是被动情报/模板覆盖略少 |
+| 子域名特别多但存活很少 | 被动源会掺入证书透明日志噪声；引擎已做价值排序 + 解析验证优先，可在「资产清单」按类型筛选 |
+| 想加速 | 选「快速核验」；或在任务中点「停止」提前结束，已发现结果保留 |
+| 报告打不开 | 仅任务完成后生成；也可直接看 `output/<任务目录>/report.html` |
+| 端口被占用 | 服务自动顺延端口，启动终端会打印实际地址 |

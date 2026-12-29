@@ -27,6 +27,8 @@ progress("alive", 5, "构造探测目标")
 # 只探测有解析记录或根域的域名，控制发包量
 resolvable = {h["host"] for h in hosts if h.get("ips")}
 candidates = [s["domain"] for s in subs if s["domain"] in resolvable or s["domain"] == root]
+if root not in candidates:
+    candidates.insert(0, root)  # 根域必须进入探测，无论上游 DNS 结果如何
 cap = min(len(candidates), 160 if a.profile == "hw" else (60 if a.profile == "quick" else 320))
 candidates = candidates[:cap]
 urls = []
@@ -61,7 +63,18 @@ else:
 progress("alive", 45, "补齐响应头与正文")
 
 # ---------------------------------------------------------------- 详细抓取
-targets = list(httpx_hits.keys()) if httpx_hits else urls
+# httpx 结果作为「存活主机清单」，再对每台主机做 https/http 双协议细抓：
+# 既补齐响应头与正文供规则引擎匹配，也能检出「仍可明文 HTTP 访问」的风险。
+if httpx_hits:
+    live_hosts = []
+    for u in httpx_hits:
+        h = (urlparse(u).hostname or "").lower()
+        if h and h not in live_hosts:
+            live_hosts.append(h)
+    targets = [f"{sch}://{h}" for h in live_hosts[:cap] for sch in ("https", "http")]
+    log("info", f"httpx 确认 {len(live_hosts)} 台存活主机，双协议补齐 {len(targets)} 个响应")
+else:
+    targets = urls
 limiter = common.RateLimiter(cfg["rps"])
 
 
@@ -71,34 +84,44 @@ def job(u):
 
 results = parallel(job, targets, workers=cfg["workers"], limiter=limiter)
 seen_host, alive = set(), []
-for u, r in results:
+
+def push(r, u=""):
+    """把一次响应归一化为存活资产并写入事件流。"""
     if isinstance(r, dict) and "_error" in r:
-        continue
-    if not r["ok"] or r["status"] == 0:
-        continue
+        return False
+    if not r.get("ok") or not r.get("status"):
+        return False
     host = (urlparse(r["url"]).hostname or "").lower()
-    # 同一 host 同时有 http/https 时保留两者（用于明文传输检测）
-    if (host, r["url"].split(":", 1)[0]) in seen_host:
-        continue
-    seen_host.add((host, r["url"].split(":", 1)[0]))
+    key = (host, r["url"].split(":", 1)[0])
+    if key in seen_host:
+        return False  # 同一 host 的 http/https 各保留一条，用于明文传输检测
+    seen_host.add(key)
     tech = detect(r)
-    hx = httpx_hits.get(u, {})
+    hx = httpx_hits.get(u or r["url"], {})
     if hx.get("tech"):
         names = {t["name"] for t in tech}
         for t in (hx["tech"] if isinstance(hx["tech"], list) else [hx["tech"]]):
             nm = str(t).split(":")[0].strip()
             if nm and nm not in names:
                 tech.append({"name": nm, "version": "", "category": "httpx"})
-    entry = {
+    alive.append({
         "url": r["url"], "host": host, "status": r["status"], "title": r["title"],
         "server": r["server"], "headers": r["headers"], "body": r["body"][:60000],
         "length": r["length"], "ip": r["ip"], "elapsed": r["elapsed"],
         "tech": tech, "methods_allow": "",
-    }
-    alive.append(entry)
+    })
     record("asset", {"kind": "url", "value": r["url"], "ip": r["ip"], "status": r["status"],
                      "title": r["title"], "tech": ", ".join(t["name"] for t in tech),
                      "server": r["server"], "source": "存活探测", "cdn": ""}, "alive")
+    return True
+
+for u, r in results:
+    push(r, u)
+
+if not alive:
+    log("warn", "批量探测无结果，对根域执行兜底探测")
+    for u in (f"https://{root}", f"http://{root}"):
+        push(http_fetch(u, timeout=cfg["timeout"]), u)
 
 # ---------------------------------------------------------------- HTTP 方法 / TLS
 if cfg["methods"] and alive:
