@@ -37,8 +37,7 @@ max_hosts = 12 if a.profile == "deep" else 20
 if len(targets) > max_hosts:
     # 优先保留存活 Web 主机
     alive_hosts = {r["host"] for r in alive}
-    targets = [t for t in targets if t in alive_hosts][:max_hosts] + [t for t in targets if t not in alive_hosts][:max(0, max_hosts - len([t for t in targets if t in alive_hosts][:max_hosts]))]
-    targets = targets[:max_hosts]
+    targets = sorted(targets, key=lambda t: (t not in alive_hosts, targets.index(t)))[:max_hosts]
 ports = ports[:1200]
 log("info", f"[端口扫描] 启动：{len(targets)} 个目标 × {len(ports)} 个端口（{cfg['label']}）")
 progress("ports", 5, "准备端口集")

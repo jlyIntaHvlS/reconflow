@@ -91,13 +91,13 @@ def anubis():
 if cfg["sub_sources"]:
     sources = [("证书透明日志 crt.sh", crtsh), ("HackerTarget", hackertarget),
                ("RapidDNS", rapiddns), ("AnubisDB", anubis)]
-    for name, fn in sources:
+    for i, (name, fn) in enumerate(sources, 1):
         try:
             n = add(fn(), name)
             log("ok" if n else "info", f"{name} 发现 {n} 个子域名")
         except Exception as e:
             log("warn", f"{name} 源不可用：{str(e)[:100]}")
-        progress("subdomain", 15 + 20 * (sources.index((name, fn)) + 1) / len(sources), "被动情报源")
+        progress("subdomain", 15 + 20 * i / len(sources), "被动情报源")
 
 # ---------------------------------------------------------------- 主动 DNS 爆破
 wildcard = False
