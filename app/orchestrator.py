@@ -110,10 +110,13 @@ class ScanManager:
             db.add_log(tid, "info", f"▶ 阶段 {i+1}/{total}：{s['label']} — {s['desc']}")
             stage_stats, ok = self._exec_stage(tid, s, domain, profile, workdir, ev, stats, meta, report)
             stats.update(stage_stats)
-            db.set_stage(tid, s["key"], s["label"], "done" if ok else "failed", 100 if ok else 0, stage_stats)
+            aborted = ev.is_set()
+            final_status = "skipped" if aborted else ("done" if ok else "failed")
+            db.set_stage(tid, s["key"], s["label"], final_status, 100 if ok and not aborted else 0, stage_stats)
             db.update_task(tid, progress=round(100 * (i + 1) / total, 1), stats=json.dumps(stats, ensure_ascii=False),
                            meta=json.dumps(meta, ensure_ascii=False), report=json.dumps(report, ensure_ascii=False))
-            db.add_log(tid, "ok" if ok else "warn", f"{'✔' if ok else '⚠'} 阶段 {i+1}/{total} {s['label']} 结束")
+            db.add_log(tid, "warn" if (aborted or not ok) else "ok",
+                       ("■ 阶段中断（用户取消）" if aborted else ("✔" if ok else "⚠")) + f" 阶段 {i+1}/{total} {s['label']} 结束")
 
         if ev.is_set():
             db.update_task(tid, status="cancelled", finished_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
