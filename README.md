@@ -17,8 +17,6 @@ Everything is pure Python (zero third-party dependencies): external tools enhanc
 
 CLI equivalent: `python3 app/server.py 8848` (port can be changed; auto-increments if busy). The service listens on `127.0.0.1` only.
 
-> The repo also keeps the early lightweight console (`start.sh`, port 8899, drives the old bash pipeline). The platform above is the default and recommended entry point; they don't conflict.
-
 ### Profiles
 
 | Profile | Best for | Subdomains | Ports | Paths | Vulnerability checks |
@@ -80,12 +78,9 @@ app/        platform server, data layer, orchestrator, static UI (index.html / a
 engine/     shared engine lib, fingerprint DB & CVE map, HW vulnerability rules
 stages/     7 standalone stage scripts (all scan actions run here)
 wordlists/  subdomain, sensitive-path and general path dictionaries
-scripts/    legacy bash pipeline (kept as CLI fallback; the platform doesn't depend on it)
 data/       SQLite database (not committed)
 output/     per-task raw artifacts and reports (not committed)
 ```
-
-Legacy CLI still works: `./run.sh -d example.com`.
 
 ---
 
