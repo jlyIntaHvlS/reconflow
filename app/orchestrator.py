@@ -33,6 +33,8 @@ STAGES = [
      "desc": "配置文件 / 未授权端点 / 管理后台 / 备份"},
     {"key": "vulns", "label": "漏洞检测与风险评级", "script": "06_vulns.py", "timeout": 600,
      "desc": "HW 内置规则引擎 + 可选 nuclei 模板"},
+    {"key": "yakit", "label": "Yakit 原生能力增强", "script": "08_yakit.py", "timeout": 240,
+     "desc": "调用 Yak 原生风险脚本，桥接进平台事件流与报告"},
     {"key": "report", "label": "报告生成", "script": "07_report.py", "timeout": 120,
      "desc": "HTML / Markdown / JSON 交付物"},
 ]

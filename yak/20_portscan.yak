@@ -1,0 +1,67 @@
+// ReconFlow · 阶段 4：端口与服务识别（Yakit / Yaklang 实现）
+// 官方文档: https://yaklang.io/docs/api/servicescan/ , https://yaklang.io/docs/security/cap8-3-port-n-service-scan
+// 使用全连接 servicescan（无需 root/libpcap），指纹体系为 nmap 协议指纹 + wappalyzer Web 指纹 + CPE。
+// 输出 NDJSON 事件流，可被 ReconFlow 平台编排器直接消费。
+
+yakit.AutoInitYakit()
+
+target  = cli.String("target", cli.setRequired(true), cli.setVerboseName("目标根域"))
+work    = cli.String("work", cli.setDefault(""))
+profile = cli.String("profile", cli.setDefault("hw"))
+stage   = cli.String("stage", cli.setDefault("ports"))
+task    = cli.String("task", cli.setDefault("0"))
+hosts   = cli.String("hosts", cli.setDefault(""), cli.setHelp("逗号分隔的主机；留空则只扫根域"))
+ports   = cli.String("ports", cli.setDefault("21,22,80,443,445,3306,3389,6379,8080,8443,9200,27017"))
+cli.check()
+
+func ev(e)             { println(string(json.Marshal(e)~)) }
+func logev(level, msg) { ev({"type": "log", "level": level, "message": msg}) }
+func recev(t, d)       { ev({"type": "record", "table": t, "data": d}) }
+func statev(k, v)      { ev({"type": "stat", "key": k, "value": v}) }
+func progev(p, label)  { ev({"type": "progress", "stage": stage, "pct": p, "label": label}) }
+
+logev("info", sprintf("[Yak/端口扫描] start target=%s ports=%s", target, ports))
+yakit.Info("servicescan started: %s", target)
+yakit.SetProgress(0.05)
+
+targetList = [target]
+if hosts != "" {
+    targetList = str.Split(hosts, ",")
+}
+
+table = yakit.NewTable("Host", "Port", "Service", "Banner", "CPE")
+n = 0
+total = len(targetList)
+for i = 0; i < total; i++ {
+    h = str.TrimSpace(targetList[i])
+    if h == "" { continue }
+    ch, err = servicescan.Scan(h, ports,
+        servicescan.concurrent(20),
+        servicescan.probeTimeout(3),
+        servicescan.all(),
+    )
+    if err != nil {
+        logev("warn", sprintf("[Yak/端口扫描] %s failed: %v", h, err))
+        continue
+    }
+    for r = range ch {
+        if !r.IsOpen() { continue }
+        service = r.GetServiceName()
+        banner = r.GetBanner()
+        cpes = r.GetCPEs()
+        cpe = ""
+        if len(cpes) > 0 { cpe = cpes[0] }
+        recev("port", {"host": r.Target, "port": r.Port, "service": service,
+                       "banner": banner, "source": "Yak/servicescan"})
+        table.Append(r.Target, sprintf("%d", r.Port), service, banner, cpe)
+        n += 1
+    }
+    progev(5 + 95 * float(i + 1) / float(total), "servicescan")
+    yakit.SetProgress(float(i + 1) / float(total))
+}
+
+yakit.Output(table)
+statev("yak_ports", n)
+progev(100, "done")
+logev("ok", sprintf("[Yak/端口扫描] done: %d open ports", n))
+yakit.Success(sprintf("servicescan finished: %d open", n))

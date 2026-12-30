@@ -1,0 +1,80 @@
+// ReconFlow · 阶段 5：敏感路径 / 未授权端点探测（Yakit / Yaklang 实现）
+// 官方文档: https://yaklang.com/docs/api/poc （poc 是 fuzz / nuclei 的底层报文基石）
+// 复用项目词表，软 404 基线比对降噪；只做 GET 无害探测。
+// 输出 NDJSON 事件流，可被 ReconFlow 平台编排器直接消费。
+
+yakit.AutoInitYakit()
+
+target   = cli.String("target", cli.setRequired(true), cli.setVerboseName("目标根域"))
+work     = cli.String("work", cli.setDefault(""))
+profile  = cli.String("profile", cli.setDefault("hw"))
+stage    = cli.String("stage", cli.setDefault("paths"))
+task     = cli.String("task", cli.setDefault("0"))
+base     = cli.String("base", cli.setDefault(""), cli.setHelp("探测基点，留空用 https://<target>"))
+dictPath = cli.String("dict", cli.setDefault("wordlists/sensitive_paths.txt"))
+cli.check()
+
+func ev(e)             { println(string(json.Marshal(e)~)) }
+func logev(level, msg) { ev({"type": "log", "level": level, "message": msg}) }
+func recev(t, d)       { ev({"type": "record", "table": t, "data": d}) }
+func statev(k, v)      { ev({"type": "stat", "key": k, "value": v}) }
+func progev(p, label)  { ev({"type": "progress", "stage": stage, "pct": p, "label": label}) }
+
+if base == "" { base = "https://" + target }
+base = str.TrimSuffix(base, "/")
+logev("info", sprintf("[Yak/敏感路径] start base=%s", base))
+yakit.Info("sensitive path probe started: %s", base)
+
+// 软 404 基线：随机不存在路径
+baselineStatus = 0
+baselineLen = 0
+try {
+    brsp, breq = poc.Get(base + "/rf-nonexistent-9f3a7c", poc.timeout(5))~
+    baselineStatus = brsp.GetStatusCode()
+    baselineLen = len(brsp.GetBody())
+} catch e {
+    logev("info", "[Yak/敏感路径] baseline unavailable")
+}
+
+paths = [".env", ".git/config", "actuator/env", "actuator/heapdump", "backup.sql",
+         "swagger-ui/index.html", "manager/html", "_cat/indices", "admin", "phpinfo.php"]
+if file.IsFile(dictPath) {
+    paths = file.ReadLines(dictPath)~
+}
+if profile == "quick" && len(paths) > 40 { paths = paths[:40] }
+
+table = yakit.NewTable("URL", "Status", "Length", "Feature")
+hits = 0
+for i = 0; i < len(paths); i++ {
+    p = str.TrimSpace(paths[i])
+    if p == "" || str.HasPrefix(p, "#") { continue }
+    u = base + "/" + p
+    rsp = nil
+    err = nil
+    try {
+        rsp, req = poc.Get(u, poc.timeout(4))~
+    } catch e { err = e }
+    if err != nil || rsp == nil { continue }
+    code = rsp.GetStatusCode()
+    bodyLen = len(rsp.GetBody())
+    if code == baselineStatus && math.Abs(float(bodyLen - baselineLen)) <= 60 { continue }  // 软 404
+    if code != 200 && code != 206 { continue }
+    if bodyLen < 8 { continue }
+    feature = ""
+    body = string(rsp.GetBody())
+    if str.Contains(str.ToLower(p), ".env") && str.Contains(body, "PASSWORD") { feature = "credentials" }
+    if str.Contains(p, "actuator") { feature = "actuator" }
+    if str.Contains(p, "backup") || str.Contains(p, ".zip") { feature = "backup" }
+    if str.Contains(p, ".git") { feature = "git" }
+    recev("asset", {"kind": "path", "value": u, "ip": "", "status": code,
+                    "title": feature, "tech": "", "server": "", "source": "Yak/poc.Get"})
+    table.Append(u, sprintf("%d", code), sprintf("%d", bodyLen), feature)
+    hits += 1
+    if i % 25 == 0 { progev(5 + 90 * float(i + 1) / float(len(paths)), "probe") }
+}
+
+yakit.Output(table)
+statev("yak_paths", hits)
+progev(100, "done")
+logev("ok", sprintf("[Yak/敏感路径] done: %d hits", hits))
+yakit.Success(sprintf("sensitive path probe finished: %d hits", hits))

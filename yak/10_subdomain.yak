@@ -1,0 +1,81 @@
+// ReconFlow · 阶段 1：子域名枚举（Yakit / Yaklang 实现）
+// 官方文档: https://yaklang.io/docs/api/subdomain/
+// 输出 NDJSON 事件流，事件协议与 Python 阶段脚本一致，可被平台编排器直接消费。
+// 只做无害黑盒探测；运行前必须确认已获得目标书面授权。
+
+yakit.AutoInitYakit()
+
+target   = cli.String("target", cli.setRequired(true), cli.setVerboseName("目标根域"),
+                      cli.setHelp("已获书面授权的根域名"))
+work     = cli.String("work", cli.setDefault(""))
+profile  = cli.String("profile", cli.setDefault("hw"))
+stage    = cli.String("stage", cli.setDefault("subdomain"))
+task     = cli.String("task", cli.setDefault("0"))
+dictPath = cli.String("dict", cli.setDefault(""))
+limit    = cli.Int("limit", cli.setDefault(500))
+cli.check()
+
+func ev(e)                { println(string(json.Marshal(e)~)) }
+func logev(level, msg)    { ev({"type": "log", "level": level, "message": msg}) }
+func recev(t, d)          { ev({"type": "record", "table": t, "data": d}) }
+func statev(k, v)         { ev({"type": "stat", "key": k, "value": v}) }
+func progev(p, label)     { ev({"type": "progress", "stage": stage, "pct": p, "label": label}) }
+
+logev("info", sprintf("[Yak/子域枚举] start target=%s profile=%s", target, profile))
+yakit.Info("subdomain scan started: %s", target)
+yakit.SetProgress(0.05)
+
+// 字典：优先用项目词表，其次用 Yakit 内置默认字典
+dict = ["www", "api", "admin", "test", "dev", "mail", "vpn", "portal", "static", "cdn"]
+if dictPath != "" {
+    lines = file.ReadLines(dictPath)~
+    if len(lines) > 0 { dict = lines }
+} else {
+    defaultDict = "wordlists/subdomains.txt"
+    if file.IsFile(defaultDict) {
+        dict = file.ReadLines(defaultDict)~
+    }
+}
+logev("info", sprintf("[Yak/子域枚举] dict loaded: %d entries", len(dict)))
+
+// 注意：targetConcurrent / eachQueryTimeout 与子字典配合会触发反复递归，
+// 实测以「modes + mainDict + workerConcurrent + targetTimeout + wildcardToStop」最稳定。
+opts = [
+    subdomain.modes("brute"),
+    subdomain.mainDict(dict),
+    subdomain.workerConcurrent(20),
+    subdomain.targetTimeout(45),
+    subdomain.wildcardToStop(true),
+    subdomain.recursive(false),
+]
+
+ch, err = subdomain.Scan(target, opts...)
+if err != nil {
+    logev("error", sprintf("[Yak/子域枚举] scan failed: %v", err))
+    yakit.Error("subdomain scan failed: %v", err)
+    return
+}
+
+seen = {}
+n = 0
+for r = range ch {
+    if r.Aborted { continue }
+    d = str.ToLower(r.Domain)
+    if d == "" || d == target { continue }
+    if !str.HasSuffix(d, "." + target) && d != target { continue }
+    if seen[d] != nil { continue }
+    seen[d] = true
+    n += 1
+    recev("asset", {"kind": "subdomain", "value": d, "ip": r.IP,
+                    "status": 200, "title": "", "tech": "", "server": "", "cdn": "",
+                    "cname": "", "cclass": "", "source": "Yak/subdomain.Scan"})
+    if n % 50 == 0 { progev(5 + 90 * float(n) / float(limit), "brute") }
+    if n >= limit { break }
+}
+
+statev("yak_subdomains", n)
+progev(100, "done")
+yakit.SetProgress(1.0)
+yakit.Output(yakit.NewTable("Domain", "IP", "Source"))
+logev("ok", sprintf("[Yak/子域枚举] done: %d subdomains", n))
+yakit.Success(sprintf("subdomain scan finished: %d", n))

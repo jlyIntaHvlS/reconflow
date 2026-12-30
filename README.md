@@ -42,7 +42,8 @@ Rate, concurrency, timeouts and target caps are bounded per profile. A task can 
 | 4 | Ports & services | nmap/naabu preferred, built-in TCP connect + banner fallback, service mapping | Port scan, service identification, high-risk port reduction |
 | 5 | Sensitive paths | ffuf preferred, built-in concurrent probe + soft-404 filtering, 130+ curated paths | Sensitive info cleanup, unauthorized access, admin panel exposure |
 | 6 | Vulnerability checks | Built-in HW rule engine + optional nuclei (severity-limited; excludes dos/fuzz/bruteforce/headless) | Vuln scan, pentest, baseline checks, credential-entry review |
-| 7 | Report generation | Risk rating, evidence chain, remediation advice, priority, HTML/MD/JSON output | Scope & result attachments, remediation loop |
+| 7 | Yakit native enhancement | Calls Yak native risk scripts via the bridge stage; NDJSON events merged into findings and reports; skipped gracefully if the Yak engine is absent | Yakit/Yaklang capability fusion |
+| 8 | Report generation | Risk rating, evidence chain, remediation advice, priority, HTML/MD/JSON output | Scope & result attachments, remediation loop |
 
 ### Built-in coverage (40+ rules)
 
@@ -63,14 +64,14 @@ Every finding carries: severity (Critical/High/Medium/Low/Info), category, asset
 ```
 UI (single page) ──HTTP API──> Platform server ──> SQLite (projects / tasks / assets / ports / vulns / logs / stages)
                                     │
-                                    └─> Orchestrator: spawns the 7 stage scripts in order
+                                    └─> Orchestrator: spawns the 8 stage scripts in order
                                               │ stdout NDJSON event stream
                                               └─> persisted live + progress/logs pushed to the UI
 ```
 
 - **Zero third-party dependencies**: Python stdlib only (`http.server`/`sqlite3`/`urllib`/`ssl`/`socket`/`concurrent.futures`) — double-click and go.
 - **Scripted stages**: each stage is a standalone script under `stages/` taking `--work/--target/--profile/--stage` and emitting NDJSON events; the orchestrator handles timeouts, cancellation and error isolation (one failed stage doesn't block the rest).
-- **Adaptive toolchain**: `subfinder`/`httpx`/`ffuf`/`nmap`/`naabu`/`nuclei`/`dig` are used when present; otherwise pure-Python fallbacks keep results gap-free.
+- **Adaptive toolchain**: `subfinder`/`httpx`/`ffuf`/`nmap`/`naabu`/`nuclei`/`yak`/`dig` are used when present; otherwise pure-Python fallbacks keep results gap-free.
 - **Persistence**: SQLite WAL stores tasks, assets, ports, findings, logs and stage state — reloads survive; a project can be re-scanned to compare.
 
 ### Layout
@@ -78,7 +79,9 @@ UI (single page) ──HTTP API──> Platform server ──> SQLite (projects 
 ```
 app/        platform server, data layer, orchestrator, static UI (index.html / app.js / style.css)
 engine/     shared engine lib, fingerprint DB & CVE map, HW vulnerability rules
-stages/     7 standalone stage scripts (all scan actions run here)
+stages/     8 standalone stage scripts (all scan actions run here)
+yak/        6 runnable Yakit/Yaklang native scripts (.yak)
+docs/yakit/ Yakit official-documentation notes, syntax/API cheat sheets and integration guide
 wordlists/  subdomain, sensitive-path and general path dictionaries
 scripts/    legacy bash pipeline (kept as CLI fallback; the platform doesn't depend on it)
 data/       SQLite database (not committed)
@@ -86,6 +89,28 @@ output/     per-task raw artifacts and reports (not committed)
 ```
 
 Legacy CLI still works: `./run.sh -d example.com`.
+
+---
+
+## 3.1 Yakit documentation & scripts
+
+The repo ships the Yakit/Yaklang assets required for HW work, not just the Python engine:
+
+- `docs/yakit/00` official documentation index + capability-to-stage map (all entries link to yaklang.com / yaklang.io / official GitHub)
+- `docs/yakit/01` Yaklang syntax cheat sheet
+- `docs/yakit/02` plugin system and `cli` parameter -> GUI form mapping
+- `docs/yakit/03` security API cheat sheet (`subdomain` / `servicescan` / `poc` / `risk` / `yakit` / `nuclei`)
+- `docs/yakit/04` integration guide, event protocol, verified pitfalls and boundaries
+- `yak/reconflow_hw_scan.yak` one-click HW plugin for the Yakit GUI (auto-generated form, progress bars, tables, pie chart, native risks)
+- `yak/10~50` five standalone scripts mirroring the platform stages
+
+Run them either in the Yakit client (create a "Yak native module" plugin, paste the source) or from the engine:
+
+```bash
+yak yak/reconflow_hw_scan.yak --target example.com --profile hw
+```
+
+When the `yak` engine is installed, stage 7 calls `yak/50_vuln_rules.yak` through `stages/08_yakit.py` and bridges its NDJSON events into the platform, merging findings into `vulns.json` / `summary.json` so the UI and all three report formats stay consistent. Without the engine the stage is skipped without affecting the HW checklist.
 
 ---
 

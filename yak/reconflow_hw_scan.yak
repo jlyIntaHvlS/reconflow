@@ -1,0 +1,172 @@
+// ============================================================================
+// ReconFlow · HW 标准一键全流程插件（Yakit 原生插件 / Yak 命令行双端可运行）
+//
+// 用法（命令行）：yak reconflow_hw_scan.yak --target example.com --profile hw
+// 用法（Yakit）  ：新建「Yak 原生模块」插件，粘贴本文件，参数表单自动生成，填目标点执行
+//
+// 流程：授权声明 → 子域枚举 → 端口/服务指纹 → 存活与响应头 → 敏感路径 → 风险评级 → 汇总
+// 官方文档: https://yaklang.com/docs/api/cli , https://yaklang.com/docs/api/yakit ,
+//          https://yaklang.io/docs/api/subdomain/ , https://yaklang.io/docs/api/servicescan/ ,
+//          https://yaklang.com/docs/api/poc , https://yaklang.com/docs/api/risk
+//
+// 合规：仅无害黑盒探测，无利用、无爆破、无 DoS、无破坏性载荷；运行前须确认已获书面授权。
+// ============================================================================
+
+yakit.AutoInitYakit()
+
+target  = cli.String("target",  cli.setRequired(true), cli.setVerboseName("目标根域"),
+                     cli.setHelp("已获得书面授权的根域名，如 example.com"))
+profile = cli.String("profile", cli.setDefault("hw"), cli.setVerboseName("评估档位"),
+                     cli.setSelectOption("快速核验", "quick"), cli.setSelectOption("HW 标准", "hw"),
+                     cli.setSelectOption("深度摸排", "deep"))
+ports   = cli.String("ports",   cli.setDefault("21,22,80,443,445,3306,3389,6379,8080,8443,9200,27017"),
+                     cli.setVerboseName("端口范围"), cli.setCliGroup("扫描策略"))
+maxSubs = cli.Int("max-subs",  cli.setDefault(200), cli.setVerboseName("子域上限"), cli.setCliGroup("扫描策略"))
+dictPath= cli.String("dict",   cli.setDefault("wordlists/subdomains.txt"),
+                     cli.setVerboseName("子域字典"), cli.setCliGroup("扫描策略"))
+cli.check()
+
+func info(msg)  { yakit.Info("%s", msg); println("[INFO] " + msg) }
+func ev(e)      { println(string(json.Marshal(e)~)) }
+
+info(sprintf("ReconFlow HW scan start | target=%s profile=%s | authorized-by-operator", target, profile))
+yakit.StatusCard("reconflow", {"target": target, "profile": profile, "status": "running"}, "HW")
+
+subs = []
+dict = ["www", "api", "admin", "test", "dev", "mail", "vpn", "portal"]
+if file.IsFile(dictPath) { dict = file.ReadLines(dictPath)~ }
+if profile == "quick" && len(dict) > 60 { dict = dict[:60] }
+
+// ---------------------------------------------------------------- 1 子域枚举
+yakit.SetProgressEx("subdomain", 0.05)
+info("stage 1/6 subdomain enumeration")
+ch, err = subdomain.Scan(target,
+    subdomain.modes("brute"), subdomain.mainDict(dict),
+    subdomain.workerConcurrent(20), subdomain.targetTimeout(45),
+    subdomain.wildcardToStop(true), subdomain.recursive(false))
+if err == nil {
+    seen = {}
+    for r = range ch {
+        if r.Aborted { continue }
+        d = str.ToLower(r.Domain)
+        if d == "" || seen[d] != nil { continue }
+        if d != target && !str.HasSuffix(d, "." + target) { continue }
+        seen[d] = true
+        subs = append(subs, {"domain": d, "ip": r.IP})
+        ev({"type": "record", "table": "asset", "data": {"kind": "subdomain", "value": d, "ip": r.IP, "source": "Yak/subdomain.Scan"}})
+        if len(subs) >= maxSubs { break }
+    }
+}
+info(sprintf("stage 1 done: %d subdomains", len(subs)))
+yakit.SetProgressEx("subdomain", 1.0)
+
+// ---------------------------------------------------------------- 2 端口与服务指纹
+yakit.SetProgressEx("ports", 0.05)
+info("stage 2/6 service fingerprint")
+portTable = yakit.NewTable("Host", "Port", "Service", "CPE")
+openPorts = 0
+pch, perr = servicescan.Scan(target, ports,
+    servicescan.concurrent(20), servicescan.probeTimeout(3), servicescan.all())
+if perr == nil {
+    for pr = range pch {
+        if !pr.IsOpen() { continue }
+        cpes = pr.GetCPEs(); cpe = ""
+        if len(cpes) > 0 { cpe = cpes[0] }
+        portTable.Append(pr.Target, sprintf("%d", pr.Port), pr.GetServiceName(), cpe)
+        ev({"type": "record", "table": "port", "data": {"host": pr.Target, "port": pr.Port,
+            "service": pr.GetServiceName(), "banner": pr.GetBanner(), "source": "Yak/servicescan"}})
+        openPorts += 1
+    }
+}
+yakit.Output(portTable)
+info(sprintf("stage 2 done: %d open ports", openPorts))
+yakit.SetProgressEx("ports", 1.0)
+
+// ---------------------------------------------------------------- 3 存活探测与响应头
+yakit.SetProgressEx("alive", 0.05)
+info("stage 3/6 http alive & header baseline")
+aliveTable = yakit.NewTable("URL", "Status", "Server", "Missing-Headers")
+secHeaders = ["strict-transport-security", "content-security-policy", "x-frame-options", "x-content-type-options", "referrer-policy"]
+alive = 0
+risks = {"严重": 0, "高危": 0, "中危": 0, "低危": 0}
+
+func addRisk(url, title, sev, cat, desc, fix, cwe) {
+    sevMap = {"严重": "critical", "高危": "high", "中危": "warning", "低危": "low"}
+    ev({"type": "record", "table": "vuln", "data": {"rule": "YAK-HW-" + title, "title": title,
+        "severity": sev, "category": cat, "asset": target, "url": url, "description": desc,
+        "evidence": desc, "remediation": fix, "confidence": "确认", "cwe": cwe, "owasp": "A05",
+        "cve": "", "cvss": 5.5, "source": "Yak/reconflow_hw_scan"}})
+    risk.NewRisk(url, risk.title(title), risk.severity(sevMap[sev]), risk.type("info-exposure"),
+        risk.description(desc), risk.solution(fix), risk.fromYakScript("reconflow-hw-scan"),
+        risk.potential(false))
+    risks[sev] = risks[sev] + 1
+}
+
+bases = ["https://" + target, "http://" + target]
+for i = 0; i < len(bases); i++ {
+    u = bases[i]
+    rsp = nil; e2 = nil
+    try { rsp, req = poc.Get(u, poc.timeout(5))~ } catch e { e2 = e }
+    if e2 != nil || rsp == nil { continue }
+    missing = []
+    for k = 0; k < len(secHeaders); k++ {
+        if rsp.GetHeader(secHeaders[k]) == "" { missing = append(missing, secHeaders[k]) }
+    }
+    aliveTable.Append(u, sprintf("%d", rsp.GetStatusCode()), rsp.GetHeader("server"), str.Join(missing, ","))
+    alive += 1
+    if len(missing) > 0 {
+        addRisk(u, "安全响应头缺失", "低危", "安全配置缺陷",
+                "缺少 " + str.Join(missing, ","), "补齐 HSTS/CSP/XFO/nosniff/Referrer-Policy", "CWE-1021")
+    }
+    if rsp.GetHeader("access-control-allow-origin") == "*" {
+        addRisk(u, "CORS 跨源策略过于宽松", "高危", "安全配置缺陷",
+                "ACAO=*", "使用严格源白名单", "CWE-942")
+    }
+    if !rsp.Https {
+        addRisk(u, "站点仍可通过明文 HTTP 访问", "中危", "传输与证书",
+                "未强制跳转 HTTPS", "全站 301 跳转 HTTPS 并开启 HSTS", "CWE-319")
+    }
+}
+yakit.Output(aliveTable)
+info(sprintf("stage 3 done: %d alive", alive))
+yakit.SetProgressEx("alive", 1.0)
+
+// ---------------------------------------------------------------- 4 敏感路径
+yakit.SetProgressEx("paths", 0.05)
+info("stage 4/6 sensitive path probe")
+base = "https://" + target
+pathRules = [
+    [".env", "环境变量/配置文件泄露", "严重", "DB_PASSWORD|APP_KEY|SECRET", "轮换凭据并移出 Web 根", "CWE-538"],
+    [".git/config", "Git 仓库配置泄露", "高危", "\\[core\\]|repositoryformatversion", "删除 .git 目录", "CWE-538"],
+    ["actuator/env", "Spring Boot Actuator 环境端点暴露", "高危", "activeProfiles|propertySources", "只暴露 health/info 并加鉴权", "CWE-200"],
+    ["_cat/indices", "Elasticsearch 未授权访问", "严重", "docs.count|health", "开启认证，禁止公网暴露", "CWE-306"],
+    ["backup.sql", "数据库备份可下载", "严重", "", "立即删除线上备份", "CWE-538"],
+    ["manager/html", "Tomcat Manager 后台暴露", "高危", "Tomcat|Manager App", "删除 manager 或限制来源", "CWE-306"],
+    ["swagger-ui/index.html", "Swagger API 文档暴露", "中危", "swagger|Swagger UI", "生产环境关闭或鉴权", "CWE-200"],
+    ["phpinfo.php", "phpinfo 调试探针页面", "中危", "PHP Version|phpinfo", "删除调试探针", "CWE-200"],
+]
+pathHits = 0
+for i = 0; i < len(pathRules); i++ {
+    r = pathRules[i]; u = base + "/" + r[0]
+    rsp = nil; e3 = nil
+    try { rsp, req = poc.Get(u, poc.timeout(4))~ } catch e { e3 = e }
+    if e3 != nil || rsp == nil || rsp.GetStatusCode() != 200 { continue }
+    body = string(rsp.GetBody())
+    if r[3] != "" && !re.Match(r[3], body) { continue }
+    pathHits += 1
+    addRisk(u, r[1], r[2], "敏感信息泄露", "检测到 " + r[0] + " 暴露", r[4], r[5])
+}
+info(sprintf("stage 4 done: %d sensitive paths", pathHits))
+yakit.SetProgressEx("paths", 1.0)
+
+// ---------------------------------------------------------------- 5/6 汇总与报告
+pie = yakit.NewPieGraph("风险分布")
+for k, v = range risks { pie.Add(k, v) }
+yakit.Output(pie)
+yakit.StatusCard("reconflow", {"target": target, "subdomains": len(subs),
+    "open_ports": openPorts, "alive": alive, "sensitive_paths": pathHits,
+    "risks": risks, "status": "completed"}, "HW")
+yakit.SetProgress(1.0)
+info(sprintf("ReconFlow HW scan finished | subs=%d ports=%d alive=%d paths=%d risks=%v",
+    len(subs), openPorts, alive, pathHits, risks))
+yakit.Success("HW scan completed")

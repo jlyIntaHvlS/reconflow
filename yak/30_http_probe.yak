@@ -1,0 +1,95 @@
+// ReconFlow · 阶段 3：存活探测与 Web 指纹（Yakit / Yaklang 实现）
+// 官方文档: https://yaklang.com/docs/api/poc
+// 双协议探测 + 响应头/正文读取，检出安全头缺失、CORS 宽松、Cookie 属性、明文 HTTP 等配置基线问题。
+// 输出 NDJSON 事件流，可被 ReconFlow 平台编排器直接消费。
+
+yakit.AutoInitYakit()
+
+target  = cli.String("target", cli.setRequired(true), cli.setVerboseName("目标根域"))
+work    = cli.String("work", cli.setDefault(""))
+profile = cli.String("profile", cli.setDefault("hw"))
+stage   = cli.String("stage", cli.setDefault("alive"))
+task    = cli.String("task", cli.setDefault("0"))
+urls    = cli.String("urls", cli.setDefault(""), cli.setHelp("逗号分隔的 URL；留空则探测根域 http/https"))
+cli.check()
+
+func ev(e)             { println(string(json.Marshal(e)~)) }
+func logev(level, msg) { ev({"type": "log", "level": level, "message": msg}) }
+func recev(t, d)       { ev({"type": "record", "table": t, "data": d}) }
+func statev(k, v)      { ev({"type": "stat", "key": k, "value": v}) }
+func progev(p, label)  { ev({"type": "progress", "stage": stage, "pct": p, "label": label}) }
+
+logev("info", sprintf("[Yak/存活探测] start target=%s", target))
+yakit.Info("http probe started: %s", target)
+
+candidates = ["https://" + target, "http://" + target]
+if urls != "" { candidates = str.Split(urls, ",") }
+
+table = yakit.NewTable("URL", "Status", "Server", "Title", "Missing-Headers")
+n = 0
+securityHeaders = ["strict-transport-security", "content-security-policy", "x-frame-options",
+                   "x-content-type-options", "referrer-policy"]
+
+for i = 0; i < len(candidates); i++ {
+    u = str.TrimSpace(candidates[i])
+    if u == "" { continue }
+    rsp = nil
+    err = nil
+    try {
+        rsp, req = poc.Get(u, poc.timeout(5))~
+    } catch e {
+        err = e
+    }
+    if err != nil || rsp == nil {
+        logev("info", sprintf("[Yak/存活探测] unreachable %s", u))
+        continue
+    }
+    code = rsp.GetStatusCode()
+    hdrs = rsp.GetHeaders()
+    body = string(rsp.GetBody())
+    missing = []
+    for k = 0; k < len(securityHeaders); k++ {
+        if rsp.GetHeader(securityHeaders[k]) == "" { missing = append(missing, securityHeaders[k]) }
+    }
+    title = ""
+    m = re.FindSubmatch(body, `(?i)<title[^>]*>(.*?)</title>`)
+    if len(m) > 1 { title = string(m[1]) }
+    server = rsp.GetHeader("server")
+    recev("asset", {"kind": "url", "value": u, "ip": rsp.RemoteAddr,
+                    "status": code, "title": title, "tech": "", "server": server,
+                    "cdn": "", "source": "Yak/poc.Get"})
+    // 配置基线风险（与 Python 侧 vuln_rules 口径一致）
+    if len(missing) > 0 {
+        recev("vuln", {"rule": "YAK-HDR-MISSING", "title": "安全响应头缺失",
+                       "severity": "低危", "category": "安全配置缺陷", "asset": target, "url": u,
+                       "description": "缺少 " + str.Join(missing, ", "),
+                       "evidence": "HTTP " + sprintf("%d", code), "remediation": "补齐 HSTS/CSP/XFO/nosniff/Referrer-Policy",
+                       "confidence": "确认", "cwe": "CWE-1021", "owasp": "A05 安全配置错误", "cve": "", "cvss": 3.1,
+                       "source": "Yak/poc"})
+    }
+    if rsp.GetHeader("access-control-allow-origin") == "*" {
+        recev("vuln", {"rule": "YAK-CORS-01", "title": "CORS 跨源策略过于宽松",
+                       "severity": "高危", "category": "安全配置缺陷", "asset": target, "url": u,
+                       "description": "Access-Control-Allow-Origin 为通配符",
+                       "evidence": rsp.GetHeader("access-control-allow-origin"),
+                       "remediation": "使用严格源白名单", "confidence": "确认", "cwe": "CWE-942",
+                       "owasp": "A05 安全配置错误", "cve": "", "cvss": 7.8, "source": "Yak/poc"})
+    }
+    if !rsp.Https {
+        recev("vuln", {"rule": "YAK-TLS-05", "title": "站点仍可通过明文 HTTP 访问",
+                       "severity": "中危", "category": "传输与证书", "asset": target, "url": u,
+                       "description": "未强制跳转 HTTPS", "evidence": "HTTP " + sprintf("%d", code),
+                       "remediation": "全站 301 跳转 HTTPS 并开启 HSTS", "confidence": "确认",
+                       "cwe": "CWE-319", "owasp": "A02 加密机制失效", "cve": "", "cvss": 5.5, "source": "Yak/poc"})
+    }
+    table.Append(u, sprintf("%d", code), server, title, str.Join(missing, ","))
+    n += 1
+    progev(5 + 95 * float(i + 1) / float(len(candidates)), "http-probe")
+    yakit.SetProgress(float(i + 1) / float(len(candidates)))
+}
+
+yakit.Output(table)
+statev("yak_alive", n)
+progev(100, "done")
+logev("ok", sprintf("[Yak/存活探测] done: %d alive urls", n))
+yakit.Success(sprintf("http probe finished: %d alive", n))

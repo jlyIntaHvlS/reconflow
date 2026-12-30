@@ -120,7 +120,8 @@ def run_tool(cmd: list, timeout: int = 120, input_text: str | None = None):
 
 
 def tools_report() -> dict:
-    names = ["subfinder", "amass", "httpx", "naabu", "nmap", "ffuf", "nuclei", "dig", "jq", "curl"]
+    names = ["subfinder", "amass", "httpx", "naabu", "nmap", "ffuf", "nuclei",
+             "yak", "dig", "jq", "curl"]
     return {n: bool(tool(n)) for n in names}
 
 
