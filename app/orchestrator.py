@@ -159,20 +159,34 @@ class ScanManager:
                 pass
 
         threading.Thread(target=drain_stderr, args=(p,), daemon=True).start()
+        state = {"reason": None}
+
+        def watchdog():
+            """独立看门狗：阶段脚本长时间无输出时仍能按超时/取消终止进程。"""
+            while p.poll() is None:
+                if ev.is_set():
+                    state["reason"] = "cancelled"
+                    break
+                if time.time() - start > s["timeout"]:
+                    state["reason"] = "timeout"
+                    break
+                time.sleep(0.4)
+            if state["reason"]:
+                try:
+                    p.terminate()
+                    p.wait(timeout=5)
+                except Exception:
+                    try:
+                        p.kill()
+                    except Exception:
+                        pass
+
+        threading.Thread(target=watchdog, daemon=True).start()
         ok = True
         try:
             for line in p.stdout:
-                if ev.is_set() or time.time() - start > s["timeout"]:
-                    if ev.is_set():
-                        db.add_log(tid, "warn", "取消指令生效，终止阶段进程")
-                    else:
-                        db.add_log(tid, "warn", f"阶段超时（{s['timeout']}s），终止进程并继续下一阶段")
-                        ok = False
-                    p.terminate()
-                    try:
-                        p.wait(timeout=5)
-                    except Exception:
-                        p.kill()
+                if ev.is_set() or state["reason"] or time.time() - start > s["timeout"]:
+                    state["reason"] = state["reason"] or ("cancelled" if ev.is_set() else "timeout")
                     break
                 line = line.strip()
                 if not line.startswith("{"):
@@ -187,7 +201,7 @@ class ScanManager:
                     p.wait(timeout=10)
                 except Exception:
                     p.terminate()
-                if p.returncode not in (0, None):
+                if p.returncode not in (0, None) and not state["reason"]:
                     ok = False
                     db.add_log(tid, "warn", f"阶段脚本退出码 {p.returncode}")
         except Exception as ex:
@@ -197,6 +211,11 @@ class ScanManager:
                 p.kill()
             except Exception:
                 pass
+        if state["reason"] == "cancelled":
+            db.add_log(tid, "warn", "取消指令生效，已终止阶段进程")
+        elif state["reason"] == "timeout":
+            ok = False
+            db.add_log(tid, "warn", f"阶段超时（{s['timeout']}s），终止进程并继续下一阶段")
         return collected, ok
 
     def _handle_event(self, tid, stage, e, collected, stats, meta, report):

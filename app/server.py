@@ -126,7 +126,9 @@ class Handler(BaseHTTPRequestHandler):
             if sub == "report":
                 fmt = one("format", "html")
                 files = {"html": "report.html", "md": "report.md", "json": "report.json"}
-                f = Path(t["workdir"]) / files.get(fmt, "report.html")
+                if fmt not in files:
+                    return self._err("不支持的报告格式（可选 html / md / json）", 400)
+                f = Path(t["workdir"]) / files[fmt]
                 if not f.is_file():
                     return self._err("报告尚未生成（任务完成后可用）", 404)
                 ctype = {"html": "text/html; charset=utf-8", "md": "text/markdown; charset=utf-8",
@@ -163,7 +165,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(str(e), 400)
             return self._json({"project_id": pid, "task_id": tid, "message": "扫描已启动"}, 201)
         if path == "/api/tasks":
-            pid = int(b.get("project_id") or 0)
+            try:
+                pid = int(b.get("project_id") or 0)
+            except (TypeError, ValueError):
+                return self._err("项目 ID 不合法")
             project = db.get_project(pid)
             if not project:
                 return self._err("项目不存在", 404)
