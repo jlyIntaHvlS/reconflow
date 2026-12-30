@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""ReconFlow 单元与接口回归测试（仅标准库 unittest）。
+
+运行：python3 -m unittest discover -s tests -v
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "engine"))
+sys.path.insert(0, str(ROOT / "app"))
+
+import common  # noqa: E402
+from fingerprint import detect, favicon_hash  # noqa: E402
+
+
+class TestScope(unittest.TestCase):
+    def test_domain_validation(self):
+        self.assertTrue(common.valid_domain("example.com"))
+        self.assertTrue(common.valid_domain("sub.example.co.uk"))
+        self.assertFalse(common.valid_domain("localhost"))
+        self.assertFalse(common.valid_domain("example.com; rm -rf"))
+        self.assertEqual(common.normalize_domain(" HTTPS://Example.COM/path "), "example.com")
+
+    def test_scope_lock(self):
+        self.assertTrue(common.in_scope("a.example.com", "example.com"))
+        self.assertTrue(common.in_scope("example.com", "example.com"))
+        self.assertFalse(common.in_scope("notexample.com", "example.com"))
+        self.assertFalse(common.in_scope("evil-example.com", "example.com"))
+
+    def test_private_ip_rejected(self):
+        self.assertFalse(common.is_public_ip("127.0.0.1"))
+        self.assertFalse(common.is_public_ip("10.0.0.1"))
+        self.assertFalse(common.is_public_ip("192.168.1.1"))
+        self.assertFalse(common.is_public_ip("169.254.169.254"))
+        self.assertTrue(common.is_public_ip("8.8.8.8"))
+
+    def test_parse_ports(self):
+        self.assertEqual(common.parse_ports("80,443,8000-8002"), [80, 443, 8000, 8001, 8002])
+        self.assertEqual(common.parse_ports("bad"), [])
+
+
+class TestFingerprint(unittest.TestCase):
+    def test_favicon_hash_matches_shodan_algorithm(self):
+        data = bytes(range(256)) * 4
+        self.assertEqual(favicon_hash(data), 282689441)
+        self.assertEqual(favicon_hash(b""), -1)
+
+    def test_tech_detect(self):
+        fps = detect({"headers": {"server": "nginx/1.24.0"}, "body": "<html>wp-content</html>",
+                      "title": "x"})
+        names = {f["name"] for f in fps}
+        self.assertIn("nginx", names)
+        self.assertIn("WordPress", names)
+
+
+class TestServerAPI(unittest.TestCase):
+    """启动真实 HTTP 服务做安全与接口回归；不触发实际扫描。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            cls.port = s.getsockname()[1]
+        env = dict(os.environ, RECONFLOW_NO_BROWSER="1", RECONFLOW_DATA_DIR=cls.tmp.name)
+        cls.proc = subprocess.Popen([sys.executable, str(ROOT / "app" / "server.py"), str(cls.port)],
+                                    cwd=str(ROOT), env=env,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{cls.port}/api/health", timeout=1)
+                break
+            except Exception:
+                time.sleep(0.1)
+        # 直接写入一条项目记录，避免通过 API 触发真实扫描
+        dbp = Path(cls.tmp.name) / "reconflow.db"
+        con = sqlite3.connect(dbp)
+        con.execute("INSERT INTO projects(name,domain,description,profile,authorized,created_at) "
+                    "VALUES(?,?,?,?,?,?)", ("demo", "example.com", "", "hw", 1, "2026-01-01 00:00:00"))
+        con.commit()
+        con.close()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        cls.proc.wait(timeout=5)
+        cls.tmp.cleanup()
+
+    def _req(self, path, data=None, headers=None, method=None):
+        body = None if data is None else json.dumps(data).encode()
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=body,
+                                     headers=headers or {}, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, dict(r.headers), r.read()
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, dict(e.headers), e.read()
+
+    def test_state_and_headers(self):
+        code, hdrs, raw = self._req("/api/state")
+        self.assertEqual(code, 200)
+        self.assertEqual(hdrs.get("X-Content-Type-Options"), "nosniff")
+        obj = json.loads(raw)
+        self.assertEqual(len(obj["stages"]), 7)  # 7 个扫描阶段（授权门禁在编排器前置）
+        self.assertEqual(code, 200)
+
+    def test_static_served(self):
+        code, _, raw = self._req("/")
+        self.assertEqual(code, 200)
+        self.assertIn(b"ReconFlow", raw)
+
+    def test_content_type_guard(self):
+        code, _, _ = self._req("/api/projects", {"name": "x", "domain": "example.com", "authorized": True},
+                               headers={"Content-Type": "text/plain"})
+        self.assertEqual(code, 415)
+
+    def test_origin_guard(self):
+        code, _, _ = self._req("/api/projects", {"name": "x", "domain": "example.com", "authorized": True},
+                               headers={"Content-Type": "application/json", "Origin": "https://evil.example"})
+        self.assertEqual(code, 403)
+
+    def test_authorization_required(self):
+        code, _, _ = self._req("/api/projects", {"name": "x", "domain": "example.com", "authorized": False},
+                               headers={"Content-Type": "application/json"})
+        self.assertEqual(code, 403)
+
+    def test_task_start_requires_explicit_authorized(self):
+        code, _, raw = self._req("/api/tasks", {"project_id": 1},
+                                 headers={"Content-Type": "application/json"})
+        self.assertEqual(code, 403)
+        self.assertIn("授权", json.loads(raw)["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

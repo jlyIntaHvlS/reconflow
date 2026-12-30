@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import sys
 import threading
 import urllib.parse
@@ -23,7 +24,7 @@ from orchestrator import MANAGER, STAGES  # noqa: E402
 from common import PROFILES, normalize_domain, tools_report, valid_domain  # noqa: E402
 
 STATIC = ROOT / "app" / "static"
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -43,6 +44,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -68,7 +72,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _static(self, rel):
         p = (STATIC / rel).resolve()
-        if not str(p).startswith(str(STATIC.resolve())) or not p.is_file():
+        try:
+            inside = p.is_relative_to(STATIC.resolve())
+        except AttributeError:
+            inside = str(p).startswith(str(STATIC.resolve()) + os.sep)
+        if not inside or not p.is_file():
             return self._err("not found", 404)
         ctype = mimetypes.guess_type(str(p))[0] or "application/octet-stream"
         if p.suffix in (".html", ".css", ".js"):
@@ -143,6 +151,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
         path = u.path
+        # 本地服务的 CSRF / DNS rebinding 防护：
+        # 浏览器跨站 POST 只能发 text/plain 等简单请求，借此把外站伪造请求挡在门外。
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin:
+            oh = (urllib.parse.urlparse(origin).hostname or "").lower()
+            if oh not in ("127.0.0.1", "localhost", "::1"):
+                return self._err("forbidden origin", 403)
+        if not path.endswith("/cancel"):
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype != "application/json":
+                return self._err("Content-Type must be application/json", 415)
         b = self._body()
         if path == "/api/projects":
             name = (b.get("name") or "").strip()
@@ -172,11 +191,14 @@ class Handler(BaseHTTPRequestHandler):
             project = db.get_project(pid)
             if not project:
                 return self._err("项目不存在", 404)
-            if not b.get("authorized", True):
+            # 授权必须由调用方显式传入 true，服务端不复用上一次的授权标记
+            if b.get("authorized") is not True:
                 return self._err("必须确认授权", 403)
-            project["authorized"] = 1
+            profile = b.get("profile", project.get("profile", "hw"))
+            if profile not in PROFILES:
+                return self._err("不支持的扫描档位", 400)
             try:
-                tid = MANAGER.start(project, b.get("profile", project.get("profile", "hw")))
+                tid = MANAGER.start(project, profile)
             except Exception as e:
                 return self._err(str(e), 400)
             return self._json({"task_id": tid, "message": "扫描已启动"}, 201)
@@ -235,7 +257,7 @@ def main():
     print(f"ReconFlow 平台已启动: {url}")
     print(f"引擎: Python {sys.version.split()[0]} | 数据库: {db.DB_PATH}")
     print("按 Ctrl+C 停止服务")
-    threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    threading.Timer(0.8, lambda: (not os.environ.get("RECONFLOW_NO_BROWSER")) and webbrowser.open(url)).start()
     try:
         srv.serve_forever(poll_interval=0.3)
     except KeyboardInterrupt:

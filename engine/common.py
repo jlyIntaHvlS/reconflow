@@ -271,6 +271,24 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def http_bytes(url: str, timeout: float = 4.0, limit: int = 262144) -> dict:
+    """抓取二进制资源（如 /favicon.ico）。返回 {ok,status,body(bytes),content_type}。"""
+    out = {"ok": False, "status": 0, "body": b"", "content_type": ""}
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*", "Connection": "close"})
+    try:
+        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_ssl_ctx))
+        with opener.open(req, timeout=timeout) as r:
+            out["status"] = r.status
+            out["content_type"] = (r.headers.get("Content-Type") or "").lower()
+            out["body"] = r.read(limit + 1)[:limit]
+            out["ok"] = r.status == 200
+    except urllib.error.HTTPError as e:
+        out["status"] = e.code
+    except Exception:
+        pass
+    return out
+
+
 def probe_urls(urls: list, workers: int = 20, timeout: float = 6.0, limiter=None, method="GET"):
     def fn(u):
         return http_fetch(u, timeout=timeout, method=method)
