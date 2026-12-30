@@ -218,6 +218,7 @@ def find_port(start=8848):
     for p in range(start, start + 20):
         try:
             with socket.socket() as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 s.bind(("127.0.0.1", p))
                 return p
         except OSError:
