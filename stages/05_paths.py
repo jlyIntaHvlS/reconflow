@@ -122,7 +122,9 @@ if not results and not ffuf_done:
         bs, bl = baseline.get(b, (404, 0))
         if r["status"] == bs and abs(r["length"] - bl) <= max(60, bl * 0.05):
             continue  # 软 404
-        if r["status"] == 200 and r["length"] < 30:
+        # 软 404 已由上面的基线比对拦截；此处只剔除近似空响应。
+        # 阈值不能设高：.git/HEAD、.DS_Store、备份占位等暴露点本身就只有几十字节。
+        if r["status"] == 200 and r["length"] < 8:
             continue
         results.append({"url": f"{b}/{p}", "status": r["status"], "length": r["length"],
                         "title": r["title"], "body": r["body"][:60000], "source": "http-probe"})

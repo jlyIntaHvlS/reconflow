@@ -1,108 +1,116 @@
-# ReconFlow · 超级网络安全扫描平台
+# ReconFlow · Advanced Security Assessment Platform
 
-**输入项目名称 + 域名，一键完成 HW（护网）标准 / 渗透测试标准的自动化侦察与漏洞摸排，输出可直接交付的评估报告。**
+**Enter a project name and a domain — get a full reconnaissance and vulnerability sweep following HW (cyber-defense exercise) / pentest standards, ending in a deliverable assessment report.**
 
-平台 UI 是唯一入口：所有扫描动作由后端按序触发独立 Python 阶段脚本，界面只负责创建项目、展示实时进度与结果、导出报告。
-代码全部为 Python（零第三方依赖），外部工具可用时自动增强，缺失时内置引擎兜底。
+The web UI is the single entry point: every scan action is triggered in sequence by the backend as an independent Python stage script; the UI only creates projects, shows live progress and results, and exports reports.
+Everything is pure Python (zero third-party dependencies): external tools enhance coverage when available, and the built-in engine takes over when they are missing.
+
+*中文文档： [README.zh-CN.md](README.zh-CN.md) · UI 支持 English / 中文切换，默认 English。*
 
 ---
 
-## 一、快速开始
+## 1. Quick start
 
-1. 双击 `启动平台.command`（macOS），终端出现启动提示后浏览器自动打开 `http://127.0.0.1:8848/`。
-2. 左侧填写 **项目名称**、**目标域名**，选择档位，勾选 **授权确认**，点击 **开始扫描**。
-3. 主区实时显示 7 阶段流水线进度、扫描日志、资产与风险统计；完成后在「评估报告」页打开 HTML 报告或下载 Markdown / JSON。
+1. Double-click `启动平台.command` (macOS). Once the terminal prints the startup line, the browser opens `http://127.0.0.1:8848/`.
+2. In the sidebar enter a **project name** and **target domain**, pick a profile, tick **authorization confirmation**, then click **Start scan**.
+3. The main area shows the 7-stage pipeline, live scan logs, asset and risk statistics. When done, open the HTML report or download Markdown / JSON on the **Report** tab.
 
-命令行等价方式：`python3 app/server.py 8848`（端口可改，占用时自动顺延）。服务只监听 `127.0.0.1`。
+CLI equivalent: `python3 app/server.py 8848` (port can be changed; auto-increments if busy). The service listens on `127.0.0.1` only.
 
-> 仓库内另保留早期轻量控制台（`start.sh`，端口 8899，调用旧版 bash 流水线）；本平台为默认与推荐入口，两者互不冲突。
+> The repo also keeps the early lightweight console (`start.sh`, port 8899, drives the old bash pipeline). The platform above is the default and recommended entry point; they don't conflict.
 
-### 三档说明
+### Profiles
 
-| 档位 | 适用 | 子域 | 端口 | 路径 | 漏洞 |
+| Profile | Best for | Subdomains | Ports | Paths | Vulnerability checks |
 | --- | --- | --- | --- | --- | --- |
-| 快速核验 | 快速看暴露面 | 被动情报 | 12 个高危端口 | Top 40 | 内置规则 |
-| HW 标准（默认） | 护网前自查 | 被动情报 + DNS 字典爆破 | 40 个高危/常见端口 | 全量 130+ | 内置规则 + nuclei（若装） |
-| 深度摸排 | 全面资产测绘 | 全量 + 更长超时 | 1-1024 + 扩展端口 | 全量 | 内置规则 + nuclei |
+| Quick check | Fast exposure overview | Passive intel | 12 high-risk ports | Top 40 | Built-in rules |
+| HW Standard (default) | Pre-exercise self-check | Passive intel + DNS brute force | 40 high-risk/common ports | Full 130+ | Built-in rules + nuclei (if installed) |
+| Deep scan | Full asset mapping | All sources + longer timeouts | 1–1024 + extra ports | Full | Built-in rules + nuclei |
 
-速率、并发、超时、目标数量上限均按档位约束；任务可随时「停止」，已发现结果保留。
+Rate, concurrency, timeouts and target caps are bounded per profile. A task can be **stopped** at any time; findings gathered so far are kept.
 
 ---
 
-## 二、流水线与 HW 标准映射
+## 2. Pipeline and HW mapping
 
-| # | 阶段 | 主要动作 | 对应 HW / 渗透测试检查项 |
+| # | Stage | Main actions | HW / pentest check |
 | --- | --- | --- | --- |
-| 0 | 授权与范围校验 | 强制授权确认、锁定根域及子域、拒绝内网/回环、工具链自检 | 授权与范围界定 |
-| 1 | 子域名枚举 | subfinder、证书透明日志、HackerTarget、RapidDNS、Anubis、DNS 字典爆破、泛解析检测、智能排序与解析验证 | 互联网暴露面梳理、影子资产发现 |
-| 2 | DNS 归一 | A/CNAME/NS/MX/TXT、AXFR 检测、C 段聚合、CDN 识别 | 资产梳理、攻击路径预判 |
-| 3 | 存活与指纹 | httpx + 内置 HTTP 双协议探测、标题/状态码/响应头、Wappalyzer 式指纹、TLS/证书核查 | Web 资产识别、指纹库、传输保密性 |
-| 4 | 端口与服务 | nmap/naabu 优先，内置 TCP connect + banner 兜底，服务映射 | 端口扫描、服务识别、高危端口收敛 |
-| 5 | 敏感路径 | ffuf 优先，内置并发探测 + 软 404 过滤，专项字典 130+ | 敏感信息清理、未授权访问、管理后台暴露 |
-| 6 | 漏洞检测 | 内置 HW 规则引擎 + 可选 nuclei（限定 severity、排除 dos/fuzz/bruteforce/headless） | 漏洞扫描、渗透测试、基线检查、口令入口排查 |
-| 7 | 报告生成 | 风险评级、证据链、修复建议、整改优先级，输出 HTML/MD/JSON | 检查范围及结果上传附件、整改闭环 |
+| 0 | Authorization & scope | Mandatory authorization tick, root-domain scope lock, reject private/loopback, toolchain self-check | Authorization & scope definition |
+| 1 | Subdomain enumeration | subfinder, CT logs, HackerTarget, RapidDNS, Anubis, DNS dictionary brute force, wildcard detection, smart ranking & resolution validation | Internet exposure mapping, shadow asset discovery |
+| 2 | DNS normalization | A/CNAME/NS/MX/TXT, AXFR probe, C-segment clustering, CDN detection | Asset inventory, attack-path prediction |
+| 3 | Liveness & fingerprint | httpx + built-in dual-protocol HTTP probe, title/status/headers, Wappalyzer-style fingerprint, TLS/certificate check | Web asset identification, fingerprint DB, transport security |
+| 4 | Ports & services | nmap/naabu preferred, built-in TCP connect + banner fallback, service mapping | Port scan, service identification, high-risk port reduction |
+| 5 | Sensitive paths | ffuf preferred, built-in concurrent probe + soft-404 filtering, 130+ curated paths | Sensitive info cleanup, unauthorized access, admin panel exposure |
+| 6 | Vulnerability checks | Built-in HW rule engine + optional nuclei (severity-limited; excludes dos/fuzz/bruteforce/headless) | Vuln scan, pentest, baseline checks, credential-entry review |
+| 7 | Report generation | Risk rating, evidence chain, remediation advice, priority, HTML/MD/JSON output | Scope & result attachments, remediation loop |
 
-### 内置检测覆盖（40+ 规则）
+### Built-in coverage (40+ rules)
 
-- **互联网暴露面**：高危端口（Redis/ES/Docker API/RDP/SMB/数据库等）、影子/测试/默认页面、管理后台与登录入口
-- **未授权访问**：Actuator/HeapDump、Swagger、Druid、Nacos、Jenkins、Tomcat Manager、WebLogic console、phpMyAdmin、Solr、ES `_cat`、Kibana、Grafana、MinIO
-- **敏感信息泄露**：`.env`/`.git`/`web.config`/备份包/数据库 dump、页面密钥与凭据特征、目录列表、堆栈与报错、phpinfo
-- **安全配置缺陷**：CSP/HSTS/X-Frame-Options/nosniff/Referrer-Policy、Cookie 属性、CORS 任意源、危险 HTTP 方法、版本泄露
-- **已知高危漏洞**：组件指纹 → 版本比对（Apache 2.4.49/2.4.50、Struts2、ThinkPHP、WebLogic、Jenkins、Confluence、ProxyLogon、Spring4Shell、Shiro、Nacos、泛微/致远/用友等），标注「疑似需验证」
-- **传输与证书**：证书过期/临期/自签名、TLS 1.0/1.1、明文 HTTP 访问
-- **域名与解析**：子域接管线索（CNAME 指向云服务商且无 A 记录）、DNS 泛解析、AXFR 未限制
+- **Internet exposure**: high-risk ports (Redis/ES/Docker API/RDP/SMB/databases…), shadow/test/default pages, admin panels and login entries
+- **Unauthorized access**: Actuator/HeapDump, Swagger, Druid, Nacos, Jenkins, Tomcat Manager, WebLogic console, phpMyAdmin, Solr, ES `_cat`, Kibana, Grafana, MinIO
+- **Information disclosure**: `.env`/`.git`/`web.config`/backup archives/database dumps, page secrets & credential patterns, directory listing, stack traces, phpinfo
+- **Security misconfiguration**: CSP/HSTS/X-Frame-Options/nosniff/Referrer-Policy, cookie flags, wildcard CORS, dangerous HTTP methods, version disclosure
+- **Known high-risk components**: fingerprint → version matching (Apache 2.4.49/2.4.50, Struts2, ThinkPHP, WebLogic, Jenkins, Confluence, ProxyLogon, Spring4Shell, Shiro, Nacos, Weaver/Seeyon/Yonyou, etc.), marked "suspected — needs verification"
+- **Transport & certificates**: expired/expiring/self-signed certs, TLS 1.0/1.1, plaintext HTTP exposure
+- **DNS & resolution**: subdomain takeover hints (CNAME to cloud provider without A record), DNS wildcard, open AXFR
 
-每条风险含：严重性（严重/高危/中危/低危/信息）、分类、资产与 URL、规则编号、CVE/CWE/OWASP 映射、描述、**证据**、**整改建议**、可信度（确认/疑似）、CVSS 参考值。
-
----
-
-## 三、架构
-
-```
-UI（单页） ──HTTP API──> 平台服务 ──> SQLite（项目/任务/资产/端口/漏洞/日志/阶段）
-                            │
-                            └─> 编排器：按序以子进程触发 7 个独立阶段脚本
-                                        │ stdout NDJSON 事件流
-                                        └─> 实时落库 + 进度/日志推送给 UI
-```
-
-- **零第三方依赖**：仅 Python 标准库（`http.server`/`sqlite3`/`urllib`/`ssl`/`socket`/`concurrent.futures`），双击即用。
-- **脚本化触发**：每个阶段是 `stages/` 下可独立执行的 Python 脚本，接受 `--work/--target/--profile/--stage`，输出 NDJSON 事件；编排器负责超时、取消、错误隔离（单阶段失败不阻断后续）。
-- **工具链自适应**：`subfinder`/`httpx`/`ffuf`/`nmap`/`naabu`/`nuclei`/`dig` 存在则调用增强，缺失时纯 Python 实现兜底，检测结果不因此出现空洞。
-- **数据落库**：SQLite WAL，任务、资产、端口、漏洞、日志、阶段状态全部持久化，刷新页面后可继续查看；项目可重复发起新任务做复测对比。
-
-### 目录
-
-```
-app/        平台服务、数据层、编排器、静态 UI
-engine/     引擎公共库、指纹库与 CVE 映射、HW 漏洞规则库
-stages/     7 个独立阶段脚本（全部扫描动作由此触发）
-wordlists/  子域名字典、敏感路径字典、通用路径字典
-scripts/    旧版 bash 流水线（保留作 CLI 备用，平台不依赖）
-data/       SQLite 数据库（不入库）
-output/     每次任务的原始产物与报告（不入库）
-```
-
-旧版命令行流水线仍可用：`./run.sh -d example.com`。
+Every finding carries: severity (Critical/High/Medium/Low/Info), category, asset & URL, rule ID, CVE/CWE/OWASP mapping, description, **evidence**, **remediation**, confidence (confirmed/suspected), CVSS reference.
 
 ---
 
-## 四、安全与合规
+## 3. Architecture
 
-- **仅用于你拥有或已获书面授权的目标**。UI 强制勾选授权确认，服务端再次校验；平台拒绝未授权启动。
-- 范围锁定：所有目标必须是输入根域或其子域（含其解析出的 IP），默认拒绝私有/回环/保留地址，防止 SSRF 打到内网或越界。
-- 全部动作均为**无害黑盒探测**：不做漏洞利用、不做口令爆破、不做 DoS、不执行破坏性载荷；nuclei 若启用会排除危险模板标签。
-- 疑似项须由安全工程师人工复核；报告不构成对目标系统安全性的保证。
-- 凭据一律走环境变量，不写入仓库或日志。
+```
+UI (single page) ──HTTP API──> Platform server ──> SQLite (projects / tasks / assets / ports / vulns / logs / stages)
+                                    │
+                                    └─> Orchestrator: spawns the 7 stage scripts in order
+                                              │ stdout NDJSON event stream
+                                              └─> persisted live + progress/logs pushed to the UI
+```
+
+- **Zero third-party dependencies**: Python stdlib only (`http.server`/`sqlite3`/`urllib`/`ssl`/`socket`/`concurrent.futures`) — double-click and go.
+- **Scripted stages**: each stage is a standalone script under `stages/` taking `--work/--target/--profile/--stage` and emitting NDJSON events; the orchestrator handles timeouts, cancellation and error isolation (one failed stage doesn't block the rest).
+- **Adaptive toolchain**: `subfinder`/`httpx`/`ffuf`/`nmap`/`naabu`/`nuclei`/`dig` are used when present; otherwise pure-Python fallbacks keep results gap-free.
+- **Persistence**: SQLite WAL stores tasks, assets, ports, findings, logs and stage state — reloads survive; a project can be re-scanned to compare.
+
+### Layout
+
+```
+app/        platform server, data layer, orchestrator, static UI (index.html / app.js / style.css)
+engine/     shared engine lib, fingerprint DB & CVE map, HW vulnerability rules
+stages/     7 standalone stage scripts (all scan actions run here)
+wordlists/  subdomain, sensitive-path and general path dictionaries
+scripts/    legacy bash pipeline (kept as CLI fallback; the platform doesn't depend on it)
+data/       SQLite database (not committed)
+output/     per-task raw artifacts and reports (not committed)
+```
+
+Legacy CLI still works: `./run.sh -d example.com`.
 
 ---
 
-## 五、常见问题
+## 4. Security & compliance
 
-| 现象 | 说明 |
+- **Only for targets you own or have written authorization for.** The UI requires the authorization tick and the server re-validates it; tasks refuse to start otherwise.
+- Scope lock: every target must be the root domain or its subdomains (and their resolved IPs); private/loopback/reserved addresses are rejected by default to prevent SSRF into internal networks or scope creep.
+- All actions are **harmless black-box probes**: no exploitation, no password brute force, no DoS, no destructive payloads; if nuclei is enabled, dangerous template tags are excluded.
+- Suspected findings must be verified manually by a security engineer; the report is not a guarantee of target security.
+- Credentials travel only via environment variables and are never written to the repo or logs.
+
+---
+
+## 5. FAQ
+
+| Symptom | Explanation |
 | --- | --- |
-| 外部工具一个都没装 | 内置 Python 引擎独立完成全部 7 个阶段，功能不缺失，只是被动情报/模板覆盖略少 |
-| 子域名特别多但存活很少 | 被动源会掺入证书透明日志噪声；引擎已做价值排序 + 解析验证优先，可在「资产清单」按类型筛选 |
-| 想加速 | 选「快速核验」；或在任务中点「停止」提前结束，已发现结果保留 |
-| 报告打不开 | 仅任务完成后生成；也可直接看 `output/<任务目录>/report.html` |
-| 端口被占用 | 服务自动顺延端口，启动终端会打印实际地址 |
+| No external tools installed | The built-in Python engine completes all 7 stages; only passive-intel/template coverage is a bit smaller |
+| Many subdomains but few alive | Passive sources include CT-log noise; the engine ranks by value and validates resolution — filter by kind on the Assets tab |
+| Want it faster | Pick "Quick check", or hit "Stop" mid-task; findings so far are kept |
+| Report won't open | It exists only after task completion; or open `output/<task dir>/report.html` directly |
+| Port in use | The server auto-increments the port and prints the actual URL in the terminal |
+
+---
+
+## 6. UI language
+
+The interface defaults to **English**; use the `中文` / `EN` button in the top-right corner to switch (the choice is remembered in `localStorage` under `rf-lang`).
