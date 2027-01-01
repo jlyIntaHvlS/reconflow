@@ -5,7 +5,7 @@
 
 | 脚本 | 对应平台阶段 | 主要 Yak API |
 | --- | --- | --- |
-| `reconflow_hw_scan.yak` | 全流程一键插件（表单 + 进度 + 表格 + 饼图 + 风险） | `cli` `subdomain` `servicescan` `poc` `risk` `yakit` |
+| `reconflow_scan.yak` | 全流程一键插件（表单 + 进度 + 表格 + 饼图 + 风险） | `cli` `subdomain` `servicescan` `poc` `risk` `yakit` |
 | `10_subdomain.yak` | 1 子域名枚举 | `subdomain.Scan` |
 | `20_portscan.yak` | 4 端口与服务识别 | `servicescan.Scan` / `fp.MatchResult` |
 | `30_http_probe.yak` | 3 存活探测与 Web 指纹 | `poc.Get` `LowhttpResponse` |
@@ -16,7 +16,7 @@
 各脚本另有 `--dict` / `--ports` / `--hosts` / `--urls` / `--base` / `--limit` 等。
 
 ```bash
-yak reconflow_hw_scan.yak --target example.com --profile hw
+yak reconflow_scan.yak --target example.com --profile standard
 ```
 
 详细文档见 `docs/yakit/`（官方文档索引、语法速查、插件体系与 cli、安全 API 速查、集成说明）。

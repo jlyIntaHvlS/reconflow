@@ -1,7 +1,7 @@
 // ============================================================================
-// ReconFlow · HW 标准一键全流程插件（Yakit 原生插件 / Yak 命令行双端可运行）
+// ReconFlow · 标准一键全流程插件（Yakit 原生插件 / Yak 命令行双端可运行）
 //
-// 用法（命令行）：yak reconflow_hw_scan.yak --target example.com --profile hw
+// 用法（命令行）：yak reconflow_scan.yak --target example.com --profile standard
 // 用法（Yakit）  ：新建「Yak 原生模块」插件，粘贴本文件，参数表单自动生成，填目标点执行
 //
 // 流程：授权声明 → 子域枚举 → 端口/服务指纹 → 存活与响应头 → 敏感路径 → 风险评级 → 汇总
@@ -16,9 +16,9 @@ yakit.AutoInitYakit()
 
 target  = cli.String("target",  cli.setRequired(true), cli.setVerboseName("目标根域"),
                      cli.setHelp("已获得书面授权的根域名，如 example.com"))
-profile = cli.String("profile", cli.setDefault("hw"), cli.setVerboseName("评估档位"),
-                     cli.setSelectOption("快速核验", "quick"), cli.setSelectOption("HW 标准", "hw"),
-                     cli.setSelectOption("深度摸排", "deep"))
+profile = cli.String("profile", cli.setDefault("standard"), cli.setVerboseName("评估档位"),
+                     cli.setSelectOption("快速", "quick"), cli.setSelectOption("标准", "standard"),
+                     cli.setSelectOption("深度", "deep"))
 ports   = cli.String("ports",   cli.setDefault("21,22,80,443,445,3306,3389,6379,8080,8443,9200,27017"),
                      cli.setVerboseName("端口范围"), cli.setCliGroup("扫描策略"))
 maxSubs = cli.Int("max-subs",  cli.setDefault(200), cli.setVerboseName("子域上限"), cli.setCliGroup("扫描策略"))
@@ -29,8 +29,8 @@ cli.check()
 func info(msg)  { yakit.Info("%s", msg); println("[INFO] " + msg) }
 func ev(e)      { println(string(json.Marshal(e)~)) }
 
-info(sprintf("ReconFlow HW scan start | target=%s profile=%s | authorized-by-operator", target, profile))
-yakit.StatusCard("reconflow", {"target": target, "profile": profile, "status": "running"}, "HW")
+info(sprintf("ReconFlow scan start | target=%s profile=%s | authorized-by-operator", target, profile))
+yakit.StatusCard("reconflow", {"target": target, "profile": profile, "status": "running"}, "scan")
 
 subs = []
 dict = ["www", "api", "admin", "test", "dev", "mail", "vpn", "portal"]
@@ -92,12 +92,12 @@ risks = {"严重": 0, "高危": 0, "中危": 0, "低危": 0}
 
 func addRisk(url, title, sev, cat, desc, fix, cwe) {
     sevMap = {"严重": "critical", "高危": "high", "中危": "warning", "低危": "low"}
-    ev({"type": "record", "table": "vuln", "data": {"rule": "YAK-HW-" + title, "title": title,
+    ev({"type": "record", "table": "vuln", "data": {"rule": "YAK-" + title, "title": title,
         "severity": sev, "category": cat, "asset": target, "url": url, "description": desc,
         "evidence": desc, "remediation": fix, "confidence": "确认", "cwe": cwe, "owasp": "A05",
-        "cve": "", "cvss": 5.5, "source": "Yak/reconflow_hw_scan"}})
+        "cve": "", "cvss": 5.5, "source": "Yak/reconflow_scan"}})
     risk.NewRisk(url, risk.title(title), risk.severity(sevMap[sev]), risk.type("info-exposure"),
-        risk.description(desc), risk.solution(fix), risk.fromYakScript("reconflow-hw-scan"),
+        risk.description(desc), risk.solution(fix), risk.fromYakScript("reconflow-scan"),
         risk.potential(false))
     risks[sev] = risks[sev] + 1
 }
@@ -165,8 +165,8 @@ for k, v = range risks { pie.Add(k, v) }
 yakit.Output(pie)
 yakit.StatusCard("reconflow", {"target": target, "subdomains": len(subs),
     "open_ports": openPorts, "alive": alive, "sensitive_paths": pathHits,
-    "risks": risks, "status": "completed"}, "HW")
+    "risks": risks, "status": "completed"}, "scan")
 yakit.SetProgress(1.0)
-info(sprintf("ReconFlow HW scan finished | subs=%d ports=%d alive=%d paths=%d risks=%v",
+info(sprintf("ReconFlow scan finished | subs=%d ports=%d alive=%d paths=%d risks=%v",
     len(subs), openPorts, alive, pathHits, risks))
-yakit.Success("HW scan completed")
+yakit.Success("Scan completed")

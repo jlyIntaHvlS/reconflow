@@ -90,7 +90,7 @@ class TestServerAPI(unittest.TestCase):
         dbp = Path(cls.tmp.name) / "reconflow.db"
         con = sqlite3.connect(dbp)
         con.execute("INSERT INTO projects(name,domain,description,profile,authorized,created_at) "
-                    "VALUES(?,?,?,?,?,?)", ("demo", "example.com", "", "hw", 1, "2026-01-01 00:00:00"))
+                    "VALUES(?,?,?,?,?,?)", ("demo", "example.com", "", "standard", 1, "2026-01-01 00:00:00"))
         con.commit()
         con.close()
 
@@ -116,8 +116,14 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(hdrs.get("X-Content-Type-Options"), "nosniff")
         obj = json.loads(raw)
-        self.assertEqual(len(obj["stages"]), 7)  # 7 个扫描阶段（授权门禁在编排器前置）
+        self.assertEqual(len(obj["stages"]), 8)  # 8 个扫描阶段（含 Yakit 增强；授权门禁在编排器前置）
+        self.assertEqual(set(obj["profiles"]), {"quick", "standard", "deep"})
         self.assertEqual(code, 200)
+
+    def test_companies_empty(self):
+        code, _, raw = self._req("/api/companies")
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(raw)["companies"], [])
 
     def test_static_served(self):
         code, _, raw = self._req("/")

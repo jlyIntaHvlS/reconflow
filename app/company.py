@@ -243,9 +243,14 @@ def finalize_scan(scan_id):
         cid = s["company_id"]
         if tids:
             q = ",".join("?" * len(tids))
-            busy = c.execute(f"SELECT COUNT(*) FROM tasks WHERE id IN ({q}) AND status IN ('queued','running')",
-                             tids).fetchone()[0]
-            if busy:
+            statuses = [r["status"] for r in c.execute(f"SELECT status FROM tasks WHERE id IN ({q})", tids)]
+            if any(st in ("queued", "running") for st in statuses):
+                return False
+            if not any(st == "completed" for st in statuses):
+                # 全部取消/失败：不做差异（否则会把已有资产误判为消失）
+                with db._lock, db.conn() as c2:
+                    c2.execute("UPDATE company_scans SET status='cancelled', finished_at=? WHERE id=?",
+                               (db.now(), int(scan_id)))
                 return False
         inv = _inventory(tids)
     now = db.now()

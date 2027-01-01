@@ -25,11 +25,7 @@ from orchestrator import MANAGER, STAGES  # noqa: E402
 from common import PROFILES, normalize_domain, tools_report, valid_domain  # noqa: E402
 
 STATIC = ROOT / "app" / "static"
-<<<<<<< Updated upstream
-VERSION = "2.0.1"
-=======
 VERSION = "3.0.0"
->>>>>>> Stashed changes
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -253,15 +249,13 @@ class Handler(BaseHTTPRequestHandler):
             # 授权必须由调用方显式传入 true，服务端不复用上一次的授权标记
             if b.get("authorized") is not True:
                 return self._err("必须确认授权", 403)
-            profile = b.get("profile", project.get("profile", "hw"))
+            profile = b.get("profile", project.get("profile", "standard"))
+            if profile == "hw":
+                profile = "standard"
             if profile not in PROFILES:
                 return self._err("不支持的扫描档位", 400)
             try:
-<<<<<<< Updated upstream
                 tid = MANAGER.start(project, profile)
-=======
-                tid = MANAGER.start(project, b.get("profile", project.get("profile", "standard")))
->>>>>>> Stashed changes
             except Exception as e:
                 return self._err(str(e), 400)
             return self._json({"task_id": tid, "message": "扫描已启动"}, 201)

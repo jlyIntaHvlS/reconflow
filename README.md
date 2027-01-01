@@ -1,6 +1,6 @@
 # ReconFlow · Advanced Security Assessment Platform
 
-**Enter a project name and a domain — get a full reconnaissance and vulnerability sweep following HW (cyber-defense exercise) / pentest standards, ending in a deliverable assessment report.**
+**Enter a project name and a domain — get a full reconnaissance and vulnerability sweep following international penetration-testing standards, ending in a deliverable assessment report.**
 
 The web UI is the single entry point: every scan action is triggered in sequence by the backend as an independent Python stage script; the UI only creates projects, shows live progress and results, and exports reports.
 Everything is pure Python (zero third-party dependencies): external tools enhance coverage when available, and the built-in engine takes over when they are missing.
@@ -22,16 +22,16 @@ CLI equivalent: `python3 app/server.py 8848` (port can be changed; auto-incremen
 | Profile | Best for | Subdomains | Ports | Paths | Vulnerability checks |
 | --- | --- | --- | --- | --- | --- |
 | Quick check | Fast exposure overview | Passive intel | 12 high-risk ports | Top 40 | Built-in rules |
-| HW Standard (default) | Pre-exercise self-check | Passive intel + DNS brute force | 40 high-risk/common ports | Full 130+ | Built-in rules + nuclei (if installed) |
+| Standard (default) | Regular external exposure review | Passive intel + DNS brute force | 40 high-risk/common ports | Full 130+ | Built-in rules + nuclei (if installed) |
 | Deep scan | Full asset mapping | All sources + longer timeouts | 1–1024 + extra ports | Full | Built-in rules + nuclei |
 
 Rate, concurrency, timeouts and target caps are bounded per profile. A task can be **stopped** at any time; findings gathered so far are kept.
 
 ---
 
-## 2. Pipeline and HW mapping
+## 2. Pipeline and check mapping
 
-| # | Stage | Main actions | HW / pentest check |
+| # | Stage | Main actions | Security check |
 | --- | --- | --- | --- |
 | 0 | Authorization & scope | Mandatory authorization tick, root-domain scope lock, reject private/loopback, toolchain self-check | Authorization & scope definition |
 | 1 | Subdomain enumeration | subfinder, CT logs, HackerTarget, RapidDNS, Anubis, DNS dictionary brute force, wildcard detection, smart ranking & resolution validation | Internet exposure mapping, shadow asset discovery |
@@ -39,7 +39,7 @@ Rate, concurrency, timeouts and target caps are bounded per profile. A task can 
 | 3 | Liveness & fingerprint | httpx + built-in dual-protocol HTTP probe, title/status/headers, Wappalyzer-style fingerprint, Shodan-compatible favicon hash, TLS/certificate check | Web asset identification, fingerprint DB, transport security |
 | 4 | Ports & services | nmap/naabu preferred, built-in TCP connect + banner fallback, service mapping | Port scan, service identification, high-risk port reduction |
 | 5 | Sensitive paths | ffuf preferred, built-in concurrent probe + soft-404 filtering, 130+ curated paths | Sensitive info cleanup, unauthorized access, admin panel exposure |
-| 6 | Vulnerability checks | Built-in HW rule engine + optional nuclei (severity-limited; excludes dos/fuzz/bruteforce/headless) | Vuln scan, pentest, baseline checks, credential-entry review |
+| 6 | Vulnerability checks | Built-in rule engine + optional nuclei (severity-limited; excludes dos/fuzz/bruteforce/headless) | Vuln scan, pentest, baseline checks, credential-entry review |
 | 7 | Yakit native enhancement | Calls Yak native risk scripts via the bridge stage; NDJSON events merged into findings and reports; skipped gracefully if the Yak engine is absent | Yakit/Yaklang capability fusion |
 | 8 | Report generation | Risk rating, evidence chain, remediation advice, priority, HTML/MD/JSON output | Scope & result attachments, remediation loop |
 
@@ -71,12 +71,13 @@ UI (single page) ──HTTP API──> Platform server ──> SQLite (projects 
 - **Scripted stages**: each stage is a standalone script under `stages/` taking `--work/--target/--profile/--stage` and emitting NDJSON events; the orchestrator handles timeouts, cancellation and error isolation (one failed stage doesn't block the rest).
 - **Adaptive toolchain**: `subfinder`/`httpx`/`ffuf`/`nmap`/`naabu`/`nuclei`/`yak`/`dig` are used when present; otherwise pure-Python fallbacks keep results gap-free.
 - **Persistence**: SQLite WAL stores tasks, assets, ports, findings, logs and stage state — reloads survive; a project can be re-scanned to compare.
+- **Company assets**: add a company with many root domains; periodic scans (off / daily / weekly) keep a rolling inventory and mark every added asset with a red `+` and every removed asset in a dedicated "Removed assets" list.
 
 ### Layout
 
 ```
 app/        platform server, data layer, orchestrator, static UI (index.html / app.js / style.css)
-engine/     shared engine lib, fingerprint DB & CVE map, HW vulnerability rules
+engine/     shared engine lib, fingerprint DB & CVE map, vulnerability rules
 stages/     8 standalone stage scripts (all scan actions run here)
 yak/        6 runnable Yakit/Yaklang native scripts (.yak)
 docs/yakit/ Yakit official-documentation notes, syntax/API cheat sheets and integration guide
@@ -91,23 +92,23 @@ output/     per-task raw artifacts and reports (not committed)
 
 ## 3.1 Yakit documentation & scripts
 
-The repo ships the Yakit/Yaklang assets required for HW work, not just the Python engine:
+The repo ships the Yakit/Yaklang assets for Yakit-native scanning, not just the Python engine:
 
 - `docs/yakit/00` official documentation index + capability-to-stage map (all entries link to yaklang.com / yaklang.io / official GitHub)
 - `docs/yakit/01` Yaklang syntax cheat sheet
 - `docs/yakit/02` plugin system and `cli` parameter -> GUI form mapping
 - `docs/yakit/03` security API cheat sheet (`subdomain` / `servicescan` / `poc` / `risk` / `yakit` / `nuclei`)
 - `docs/yakit/04` integration guide, event protocol, verified pitfalls and boundaries
-- `yak/reconflow_hw_scan.yak` one-click HW plugin for the Yakit GUI (auto-generated form, progress bars, tables, pie chart, native risks)
+- `yak/reconflow_scan.yak` one-click plugin for the Yakit GUI (auto-generated form, progress bars, tables, pie chart, native risks)
 - `yak/10~50` five standalone scripts mirroring the platform stages
 
 Run them either in the Yakit client (create a "Yak native module" plugin, paste the source) or from the engine:
 
 ```bash
-yak yak/reconflow_hw_scan.yak --target example.com --profile hw
+yak yak/reconflow_scan.yak --target example.com --profile standard
 ```
 
-When the `yak` engine is installed, stage 7 calls `yak/50_vuln_rules.yak` through `stages/08_yakit.py` and bridges its NDJSON events into the platform, merging findings into `vulns.json` / `summary.json` so the UI and all three report formats stay consistent. Without the engine the stage is skipped without affecting the HW checklist.
+When the `yak` engine is installed, stage 7 calls `yak/50_vuln_rules.yak` through `stages/08_yakit.py` and bridges its NDJSON events into the platform, merging findings into `vulns.json` / `summary.json` so the UI and all three report formats stay consistent. Without the engine the stage is skipped without affecting the rest of the checklist.
 
 ---
 
@@ -126,7 +127,7 @@ When the `yak` engine is installed, stage 7 calls `yak/50_vuln_rules.yak` throug
 
 | Symptom | Explanation |
 | --- | --- |
-| No external tools installed | The built-in Python engine completes all 7 stages; only passive-intel/template coverage is a bit smaller |
+| No external tools installed | The built-in Python engine completes all 8 stages; only passive-intel/template coverage is a bit smaller |
 | Many subdomains but few alive | Passive sources include CT-log noise; the engine ranks by value and validates resolution — filter by kind on the Assets tab |
 | Want it faster | Pick "Quick check", or hit "Stop" mid-task; findings so far are kept |
 | Report won't open | It exists only after task completion; or open `output/<task dir>/report.html` directly |

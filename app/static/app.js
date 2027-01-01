@@ -66,7 +66,7 @@
       'company.lastScan': 'Last scan', 'company.never': 'Not scanned yet', 'company.auto': 'Auto',
       'company.domainCount': 'domains', 'company.assetCount': 'assets',
       'company.changes': 'Changes since last scan', 'company.added': 'New', 'company.gone': 'Gone',
-      'company.noChange': 'No change since the previous scan', 'company.none': 'None',
+      'company.noChange': 'No change since the previous scan', 'company.firstScan': 'First scan recorded — baseline set', 'company.none': 'None',
       'company.inventory': 'Inventory', 'company.removedTitle': 'Removed assets', 'company.removedEmpty': 'No removed assets',
       'company.saveDomains': 'Save domains', 'company.delete': 'Delete company', 'company.deleteConfirm': 'Delete this company and its history?',
       'company.created': 'Company added', 'company.scanStarted': 'Company scan started', 'company.saved': 'Saved',
@@ -126,7 +126,7 @@
       'company.lastScan': '上次扫描', 'company.never': '尚未扫描', 'company.auto': '自动',
       'company.domainCount': '个域名', 'company.assetCount': '项资产',
       'company.changes': '较上次扫描的变化', 'company.added': '新增', 'company.gone': '消失',
-      'company.noChange': '与上次扫描相比没有变化', 'company.none': '无',
+      'company.noChange': '与上次扫描相比没有变化', 'company.firstScan': '首次扫描完成，已记录资产基线', 'company.none': '无',
       'company.inventory': '资产清单', 'company.removedTitle': '已消失资产', 'company.removedEmpty': '暂无已消失资产',
       'company.saveDomains': '保存域名', 'company.delete': '删除公司', 'company.deleteConfirm': '删除该公司及其历史记录？',
       'company.created': '公司已添加', 'company.scanStarted': '公司扫描已启动', 'company.saved': '已保存',
@@ -615,7 +615,7 @@
           <div class="change-head removed"><span class="delta">−</span>${ch.removed.length} ${esc(t('company.gone'))}</div>
           <ul class="change-list">${ch.removed.length ? ch.removed.map(a => `<li><span class="minus">−</span><span class="val">${esc(a.value)}</span><span class="tag">${esc(kindLabel(a.kind))}</span></li>`).join('') : `<li class="note-line">${esc(t('company.none'))}</li>`}</ul>
         </div>
-      </div>` : `<div class="note-line">${esc(t('company.noChange'))}</div>`) : `<div class="note-line">${esc(t('company.never'))}</div>`}
+      </div>` : `<div class="note-line">${esc(t(scans.length <= 1 ? 'company.firstScan' : 'company.noChange'))}</div>`) : `<div class="note-line">${esc(t('company.never'))}</div>`}
     </section>
 
     <section class="co-section">
