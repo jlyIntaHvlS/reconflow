@@ -1,0 +1,152 @@
+[
+ {
+  "repo": "projectdiscovery/katana",
+  "why": "Go 爬虫：JS 渲染/范围控制/输出格式，可借鉴爬取与范围策略",
+  "done": false
+ },
+ {
+  "repo": "projectdiscovery/dnsx",
+  "why": "DNS 工具：解析/通配符/反向，可借鉴泛解析与多记录处理",
+  "done": false
+ },
+ {
+  "repo": "projectdiscovery/tlsx",
+  "why": "TLS 指纹与证书信息提取，可强化我们 TLS 阶段",
+  "done": false
+ },
+ {
+  "repo": "projectdiscovery/cdncheck",
+  "why": "CDN/WAF 识别数据源，可扩充 WAF 指纹库",
+  "done": false
+ },
+ {
+  "repo": "projectdiscovery/asnmap",
+  "why": "ASN/CIDR 映射思路，可扩展 C 段统计",
+  "done": false
+ },
+ {
+  "repo": "enableSecurity/wafw00f",
+  "why": "WAF 指纹规则集（最全），可对照补全 waf.py",
+  "done": false
+ },
+ {
+  "repo": "s0md3v/XSStrike",
+  "why": "XSS 上下文探测思路（payload 上下文分类）",
+  "done": false
+ },
+ {
+  "repo": "sqlmapproject/sqlmap",
+  "why": "SQLi 检测技术分类（error/boolean/time/stacked），可补 boolean/time 盲注探针",
+  "done": false
+ },
+ {
+  "repo": "swisskyrepo/PayloadsAllTheThings",
+  "why": "payload 大全：SQLi/XSS/SSRF/路径穿越的测试思路",
+  "done": false
+ },
+ {
+  "repo": "danielmiessler/SecLists",
+  "why": "字典：Discovery/Web-Content 与 参数名 词表，可扩充 wordlists",
+  "done": false
+ },
+ {
+  "repo": "EdOverflow/can-i-take-over-xyz",
+  "why": "子域名接管指纹表（CNAME 悬空检测）",
+  "done": false
+ },
+ {
+  "repo": "laramies/theHarvester",
+  "why": "邮箱/子域 OSINT 来源（可加邮箱资产收集）",
+  "done": false
+ },
+ {
+  "repo": "smicallef/spiderfoot",
+  "why": "模块化 OSINT 数据源清单，挑轻量可用的",
+  "done": false
+ },
+ {
+  "repo": "zaproxy/zaproxy",
+  "why": "ZAP 被动扫描规则，可借鉴被动检测项",
+  "done": false
+ },
+ {
+  "repo": "projectdiscovery/nuclei",
+  "why": "nuclei 模板语法与请求/匹配器思路",
+  "done": false
+ },
+ {
+  "repo": "projectdiscovery/nuclei-templates",
+  "why": "精选模板里高频的通用检测项",
+  "done": false
+ },
+ {
+  "repo": "projectdiscovery/subfinder",
+  "why": "被动子域来源与限速策略",
+  "done": false
+ },
+ {
+  "repo": "projectdiscovery/httpx",
+  "why": "存活探测字段（tech/cdn/tls/favicon）",
+  "done": false
+ },
+ {
+  "repo": "projectdiscovery/naabu",
+  "why": "端口扫描速率与重试策略",
+  "done": false
+ },
+ {
+  "repo": "ffuf/ffuf",
+  "why": "路径爆破过滤/匹配器（软 404 处理）",
+  "done": false
+ },
+ {
+  "repo": "epi052/feroxbuster",
+  "why": "递归目录探测与限制策略",
+  "done": false
+ },
+ {
+  "repo": "OJ/gobuster",
+  "why": "内置词表与扩展名策略",
+  "done": false
+ },
+ {
+  "repo": "hakluke/hakrawler",
+  "why": "JS/链接提取正则",
+  "done": false
+ },
+ {
+  "repo": "GerbenJavado/LinkFinder",
+  "why": "JS endpoint 提取正则与上下文",
+  "done": false
+ },
+ {
+  "repo": "003random/getJS",
+  "why": "JS 文件发现方式",
+  "done": false
+ },
+ {
+  "repo": "OWASP/Amass",
+  "why": "OSINT 数据源与枚举策略",
+  "done": false
+ },
+ {
+  "repo": "Hacker0x01/hacker101",
+  "why": "常见漏洞类型与测试方法课程",
+  "done": false
+ },
+ {
+  "repo": "KeygraphHQ/shannon",
+  "why": "AI 渗透测试编排与报告结构",
+  "done": false
+ },
+ {
+  "repo": "vxcontrol/pentagi",
+  "why": "自治 AI 渗透代理的任务分解与工具调用",
+  "done": false
+ },
+ {
+  "repo": "digininja/DVWA",
+  "why": "靶场漏洞类型，可补 lab 场景",
+  "done": false
+ }
+]

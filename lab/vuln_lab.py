@@ -77,6 +77,7 @@ class Lab(BaseHTTPRequestHandler):
             self._send(200, "<html><head><title>Vuln Lab</title></head><body>"
                             "<h1>Internal Portal</h1><p><a href='/admin/login'>Admin</a></p>"
                             "<p><a href='/search?q=hello'>Search</a></p>"
+                            "<script src='/static/app.js'></script>"
                             "<p>contact: admin (plain HTTP)</p></body></html>")
             return
         if p == "/.git/HEAD":
@@ -125,6 +126,13 @@ class Lab(BaseHTTPRequestHandler):
                                 "check the manual that corresponds to your MySQL server version for the right syntax to use near line 1</body></html>")
             else:  # 原样回显（反射型 XSS + 普通搜索）
                 self._send(200, f"<html><head><title>Search</title></head><body><h1>Results for: {q}</h1></body></html>")
+            return
+        if p == "/static/app.js":
+            self._send(200, 'var cfg = { api_key: "AKIAIOSFODNN7EXAMPLE", endpoint: "/api/user?id=1" };'
+                            'function load(){ fetch("/api/user?id=" + 1); }', "application/javascript")
+            return
+        if p == "/api/user":
+            self._send(200, json.dumps({"id": (q.get("id") or [""])[0], "name": "lab user"}), "application/json")
             return
         if p == "/captcha.png":
             self._send(200, b"\x89PNG\r\n\x1a\n fake captcha image", "image/png")

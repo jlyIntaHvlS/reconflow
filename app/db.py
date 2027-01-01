@@ -430,7 +430,7 @@ def set_setting(key, value):
 
 FEATURE_DEFAULTS = {"sub_passive": 1, "sub_brute": 1, "ports": 1, "paths": 1,
                     "vulns": 1, "nuclei": 1, "yakit": 1, "py_engine": 1, "creds": 0,
-                    "pentest": 1, "captcha_ai": 1}
+                    "pentest": 1, "captcha_ai": 1, "discovery": 1}
 
 
 def get_features():

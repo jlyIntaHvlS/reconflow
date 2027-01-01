@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Discovery helpers inspired by popular open-source recon tools (pure Python, polite):
+
+* wayback_urls()        — gau-style historical URLs from the Wayback CDX API (1 request per domain)
+* js_findings()         — LinkFinder / subjs style JS crawling + secret & endpoint extraction (gitleaks/trufflehog-style regexes)
+* discover_params()     — arjun-lite: probe common query parameter names and keep the reflected ones
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import urllib.parse
+import urllib.request
+
+from async_scan import AsyncRateLimiter
+from common import http_fetch
+
+CDX_URL = ("https://web.archive.org/cdx/search/cdx?url=*.{domain}/*&output=json&fl=original"
+           "&collapse=urlkey&filter=statuscode:200&limit={limit}")
+
+SECRET_PATTERNS = [
+    ("Private Key Block", r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----", "严重", 9.8, "CWE-798"),
+    ("AWS Access Key", r"AKIA[0-9A-Z]{16}", "严重", 8.5, "CWE-798"),
+    ("OpenAI/LLM API Key", r"\bsk-(?:proj-)?[A-Za-z0-9_\-]{24,}\b", "严重", 8.0, "CWE-798"),
+    ("GitHub Token", r"\bgh[pousr]_[A-Za-z0-9]{36,}\b", "严重", 8.0, "CWE-798"),
+    ("Google API Key", r"AIza[0-9A-Za-z\-_]{35}", "高危", 6.5, "CWE-798"),
+    ("Alibaba AccessKey", r"\bLTAI[0-9A-Za-z]{12,20}\b", "高危", 7.0, "CWE-798"),
+    ("Tencent SecretId", r"\bAKID[0-9A-Za-z]{32}\b", "高危", 7.0, "CWE-798"),
+    ("Stripe Live Key", r"\bsk_live_[0-9a-zA-Z]{24,}\b", "高危", 7.0, "CWE-798"),
+    ("Slack Token", r"\bxox[baprs]-[0-9A-Za-z\-]{10,}\b", "高危", 6.5, "CWE-798"),
+    ("JSON Web Token", r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{6,}\b", "中危", 5.5, "CWE-522"),
+    ("Hardcoded password", r"(?:password|passwd|pwd)\s*[:=]\s*['\"][^'\"\s]{4,40}['\"]", "中危", 5.0, "CWE-798"),
+    ("API key / token", r"(?:api[_-]?key|apikey|access[_-]?token|secret[_-]?key|client[_-]?secret)"
+                        r"\s*[:=]\s*['\"][A-Za-z0-9_\-]{12,}['\"]", "中危", 5.0, "CWE-798"),
+]
+_SECRET_COMPILED = [(n, re.compile(p), sev, cvss, cwe) for n, p, sev, cvss, cwe in SECRET_PATTERNS]
+_ENDPOINT_RE = re.compile(r"""["'`]((?:https?://[A-Za-z0-9._\-]+)?/[A-Za-z0-9_\-./]{2,60}(?:\?[^"'`]{0,60})?)["'`]""")
+_JS_SRC_RE = re.compile(r"""<script[^>]+src=["']([^"']+)["']""", re.I)
+
+COMMON_PARAMS = ["id", "page", "q", "search", "query", "url", "next", "redirect", "file", "path",
+                 "view", "lang", "cat", "action", "name", "keyword", "callback", "uid", "type", "no"]
+
+
+def wayback_urls(domain: str, limit: int = 300, timeout: int = 25):
+    """Return historical URLs for the domain from the Wayback CDX API (single request)."""
+    url = CDX_URL.format(domain=urllib.parse.quote(domain), limit=int(limit))
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "ReconFlow/3.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read().decode("utf-8", "replace")
+        rows = json.loads(raw)
+        out = []
+        for row in rows[1:] if rows and isinstance(rows[0], list) else []:
+            if row and isinstance(row[0], str):
+                out.append(row[0])
+        return out
+    except Exception:
+        return []
+
+
+def _mask_secret(v: str) -> str:
+    v = v.strip()
+    if len(v) <= 10:
+        return v[:2] + "***"
+    return v[:6] + "…" + v[-3:]
+
+
+async def js_findings(bases, rps: float = 5.0, timeout: float = 8.0, max_js: int = 4):
+    """Fetch pages, follow <script src> JS files, extract endpoints and hard-coded secrets."""
+    lim = AsyncRateLimiter(rps)
+    js_urls = []
+    for b in bases[:3]:
+        await lim.acquire()
+        r = await asyncio.to_thread(http_fetch, b.rstrip("/") + "/", timeout, "GET", None, 120000, False)
+        html = (r or {}).get("body", "") if isinstance(r, dict) else ""
+        for m in _JS_SRC_RE.finditer(html or ""):
+            full = urllib.parse.urljoin(b.rstrip("/") + "/", m.group(1))
+            if full not in js_urls and len(js_urls) < max_js * 2:
+                js_urls.append(full)
+    secrets, endpoints, checked = [], set(), 0
+    for jurl in js_urls:
+        if checked >= max_js:
+            break
+        checked += 1
+        await lim.acquire()
+        r = await asyncio.to_thread(http_fetch, jurl, timeout, "GET", None, 250000, False)
+        if not isinstance(r, dict) or not r.get("ok") or not r.get("body"):
+            continue
+        body = r["body"]
+        for name, pat, sev, cvss, cwe in _SECRET_COMPILED:
+            m = pat.search(body)
+            if m:
+                secrets.append({"name": name, "masked": _mask_secret(m.group(0)), "severity": sev,
+                                "cvss": cvss, "cwe": cwe, "url": jurl, "match": m.group(0)[:120]})
+        for m in _ENDPOINT_RE.finditer(body):
+            ep = m.group(1)
+            if len(endpoints) >= 40:
+                break
+            if ep.endswith((".js", ".css", ".png", ".jpg", ".svg", ".ico", ".woff", ".woff2", ".map")):
+                continue
+            if ep.startswith(("//", "/static/", "/assets/", "/cdn")):
+                continue
+            endpoints.add(ep)
+    return {"secrets": secrets, "endpoints": sorted(endpoints), "js_files": js_urls[:max_js]}
+
+
+async def discover_params(bases, rps: float = 4.0, timeout: float = 6.0, marker: str = "rfprm77"):
+    """arjun-lite: probe common parameter names on each base; return [(url, param)] that reflect the marker."""
+    lim = AsyncRateLimiter(rps)
+    found = []
+    for b in bases[:2]:
+        base = b.rstrip("/") + "/"
+        await lim.acquire()
+        r0 = await asyncio.to_thread(http_fetch, base, timeout, "GET", None, 40000, False)
+        base_len = int((r0 or {}).get("length", 0) or 0) if isinstance(r0, dict) else 0
+        for p in COMMON_PARAMS:
+            await lim.acquire()
+            u = f"{base}?{p}={marker}"
+            r = await asyncio.to_thread(http_fetch, u, timeout, "GET", None, 60000, False)
+            if not isinstance(r, dict) or not r.get("ok"):
+                continue
+            body = r.get("body", "") or ""
+            if marker in body and (int(r.get("length", 0) or 0) != base_len):
+                found.append((base, p))
+    return found
