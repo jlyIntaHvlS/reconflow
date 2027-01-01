@@ -176,7 +176,7 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(hdrs.get("X-Content-Type-Options"), "nosniff")
         obj = json.loads(raw)
-        self.assertEqual(len(obj["stages"]), 8)  # 8 个扫描阶段（含 Yakit 增强；授权门禁在编排器前置）
+        self.assertEqual(len(obj["stages"]), 9)  # 9 个扫描阶段（含渗透测试与 Yakit 增强；授权门禁在编排器前置）
         self.assertEqual(set(obj["profiles"]), {"quick", "standard", "deep"})
         self.assertEqual(code, 200)
 
