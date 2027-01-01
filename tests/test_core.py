@@ -121,17 +121,30 @@ class TestServerAPI(unittest.TestCase):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             cls.port = s.getsockname()[1]
-        env = dict(os.environ, RECONFLOW_NO_BROWSER="1", RECONFLOW_DATA_DIR=cls.tmp.name)
+        env = dict(os.environ, RECONFLOW_NO_BROWSER="1", RECONFLOW_DATA_DIR=cls.tmp.name,
+                   PYTHONUNBUFFERED="1")
+        # keep the server output so a startup failure shows up in the test report (CI-friendly)
+        cls._log_path = Path(cls.tmp.name) / "server-test.log"
+        logf = open(cls._log_path, "w", encoding="utf-8", errors="replace")
         cls.proc = subprocess.Popen([sys.executable, str(ROOT / "app" / "server.py"), str(cls.port)],
-                                    cwd=str(ROOT), env=env,
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        deadline = time.time() + 10
+                                    cwd=str(ROOT), env=env, stdout=logf, stderr=subprocess.STDOUT)
+        logf.close()
+        healthy = False
+        deadline = time.time() + 20
         while time.time() < deadline:
             try:
                 _local_open(f"http://127.0.0.1:{cls.port}/api/health", timeout=1)
+                healthy = True
                 break
             except Exception:
+                if cls.proc.poll() is not None:
+                    break
                 time.sleep(0.1)
+        if not healthy:
+            out = cls._log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
+            cls.proc.terminate()
+            raise RuntimeError(f"test server did not start on port {cls.port} "
+                               f"(exit={cls.proc.poll()}):\n{out}")
         # 直接写入一条项目记录，避免通过 API 触发真实扫描
         dbp = Path(cls.tmp.name) / "reconflow.db"
         cls.dbp = dbp
