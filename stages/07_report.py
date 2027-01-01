@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
-from common import emit, load_data, log, progress, save_data, stage_args, stat
+from common import action, emit, load_data, log, progress, save_data, stage_args, stat
 from vuln_rules import SEV_ORDER
 
 a = stage_args()
@@ -233,4 +233,5 @@ emit({"type": "report", "files": {"html": "report.html", "md": "report.md", "jso
       "summary": summary})
 stat("report_ready", 1, "report")
 progress("report", 100, "报告已生成")
+action("HTML / Markdown / JSON 报告", "内置报告引擎", "done", f"风险 {len(vulns)} 项")
 log("ok", f"[报告] 已生成 HTML / Markdown / JSON 三份交付物，风险 {len(vulns)} 项")

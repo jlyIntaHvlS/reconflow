@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
-from common import (emit, in_scope, load_data, log, progress, record, save_data,
+from common import (action, emit, in_scope, load_data, log, progress, record, save_data,
                     stage_args, stat, tool)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,6 +27,7 @@ root, cfg, work = a.target, a.cfg, a.work
 yak = tool("yak")
 if not yak:
     log("info", "Yakit 引擎未安装，跳过原生能力增强")
+    action("原生风险脚本", "Yak", "skipped", "引擎未安装")
     stat("yak_enhance", 0, "yakit")
     progress("yakit", 100, "skipped")
     raise SystemExit(0)
@@ -38,6 +39,7 @@ host = urlparse(base).hostname or root
 # 范围复核：桥接阶段同样只允许授权根域及其子域
 if not in_scope(host, root):
     log("warn", "Yakit 增强阶段未找到授权范围内的存活 Web 资产，跳过")
+    action("原生风险脚本", "Yak", "skipped", "无授权范围内存活 Web 资产")
     stat("yak_enhance", 0, "yakit")
     progress("yakit", 100, "skipped")
     raise SystemExit(0)
@@ -55,6 +57,7 @@ try:
                          text=True, errors="replace", cwd=str(ROOT), bufsize=1)
 except Exception as e:
     log("warn", f"Yakit 脚本启动失败：{str(e)[:150]}")
+    action("原生风险脚本", "Yak", "failed", str(e)[:120])
     stat("yak_enhance", 0, "yakit")
     progress("yakit", 100, "failed")
     raise SystemExit(0)
@@ -109,4 +112,5 @@ if summary:
 
 stat("yak_enhance", len(extra), "yakit")
 progress("yakit", 100, f"Yakit 原生规则补充 {len(extra)} 条")
+action("原生风险脚本", "Yak", "done", f"补充 {len(extra)} 条风险")
 log("ok", f"[Yakit 增强] 完成：原生规则补充 {len(extra)} 条风险，已合并进报告")

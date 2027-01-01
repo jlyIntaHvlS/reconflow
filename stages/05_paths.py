@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
-from common import (WORDLISTS, emit, http_fetch, load_data, log, parallel, progress,
+from common import (WORDLISTS, action, emit, http_fetch, load_data, log, parallel, progress,
                     record, run_tool, save_data, stage_args, stat, tool)
 import common
 
@@ -23,8 +23,17 @@ ports = load_data(work, "ports.json", [])
 log("info", "[敏感路径] 启动")
 progress("paths", 5, "构造路径探测目标")
 
+# 本次已解析出的授权 IP 白名单（ip_bases 与最终范围复核共用）
+allowed_ips = set()
+ipfile = Path(work) / "ips.txt"
+if ipfile.exists():
+    allowed_ips = {x.strip() for x in ipfile.read_text(encoding="utf-8").splitlines() if x.strip()}
+
 dict_file = WORDLISTS / "sensitive_paths.txt"
 paths = [p.strip() for p in dict_file.read_text(encoding="utf-8").splitlines() if p.strip() and not p.startswith("#")]
+# ffuf 不识别 # 注释行，单独生成过滤后的词表
+ffuf_words = Path(work) / ".ffuf-words.txt"
+ffuf_words.write_text("\n".join(paths) + "\n", encoding="utf-8")
 if cfg["paths"] == "top":
     paths = paths[:40]
 
@@ -38,9 +47,13 @@ ip_bases = []
 if a.profile == "deep":
     for p in ports:
         port = int(p["port"])
-        if port in web_ports and p["host"] not in base_map and re.match(r"^\d+\.\d+\.\d+\.\d+$", p["host"] or ""):
+        host = p["host"] or ""
+        if port in web_ports and host not in base_map and re.match(r"^\d+\.\d+\.\d+\.\d+$", host):
+            # 仅允许本次 DNS 阶段解析出的授权 IP，且必须是公网地址，防止越界探测
+            if host not in allowed_ips or not common.is_public_ip(host):
+                continue
             scheme = "https" if port in (443, 8443) else "http"
-            ip_bases.append(f"{scheme}://{p['host']}:{port}")
+            ip_bases.append(f"{scheme}://{host}:{port}")
 bases = list(base_map.values())[:8 if a.profile != "quick" else 4] + ip_bases[:2]
 if not bases:
     bases = [f"https://{root}"]
@@ -53,7 +66,7 @@ if tool("ffuf") and a.profile != "quick":
     ffuf_done = True
     for i, b in enumerate(bases):
         out_file = str(Path(work) / f".ffuf.{i}.json")
-        rc, out, err = run_tool(["ffuf", "-u", f"{b}/FUZZ", "-w", str(dict_file),
+        rc, out, err = run_tool(["ffuf", "-u", f"{b}/FUZZ", "-w", str(ffuf_words),
                                  "-mc", "200,204,206,301,302,401,403", "-t", "30",
                                  "-timeout", "5", "-of", "json", "-o", out_file, "-s"], timeout=180)
         try:
@@ -66,6 +79,8 @@ if tool("ffuf") and a.profile != "quick":
             log("warn", f"ffuf 结果解析失败：{str(e)[:80]}")
         progress("paths", 5 + 70 * (i + 1) / max(1, len(bases)), "ffuf 目录探测")
     log("ok", f"ffuf 命中 {len(results)} 条")
+    action("路径探测", "ffuf", "done" if results else "done",
+           f"{len(bases)} 个基点，命中 {len(results)} 条")
     # 补齐命中项的正文（规则匹配需要）
     def enrich(r):
         return http_fetch(r["url"], timeout=cfg["timeout"], follow=False)
@@ -80,8 +95,8 @@ if tool("ffuf") and a.profile != "quick":
         rr = http_fetch(f"{b}/rf-nonexistent-{root.replace('.','')}-9f3a", timeout=cfg["timeout"], follow=False)
         baselines[b] = (rr["status"], rr["length"], rr["body"][:400])
     def valid(r):
-        if r["status"] in (401, 403):
-            return False
+        # 401/403 可能是需认证入口或敏感文件被拒，不能一律丢弃；
+        # 用软 404 / WAF 统一响应基线过滤，保留与基线不同的真实命中。
         b = next((x for x in bases if r["url"].startswith(x + "/")), None)
         if not b:
             return True
@@ -93,16 +108,19 @@ if tool("ffuf") and a.profile != "quick":
         return True
     before = len(results)
     results = [r for r in results if valid(r)]
+    action("软 404 基线过滤", "内置过滤", "done", f"过滤 {before - len(results)} 条噪声")
     if before - len(results):
         log("info", f"过滤 WAF 统一响应 / 软 404 噪声 {before - len(results)} 条，保留有效命中 {len(results)} 条")
 else:
     log("info", "使用内置并发 HTTP 路径探测")
+    action("路径探测", "ffuf", "skipped", "工具不可用或快速档位跳过")
 
 # ---------------------------------------------------------------- 内置兜底
 # ffuf 不可用、执行失败或零命中时都回退内置并发探测，避免单个外部工具故障导致阶段空跑。
 if not results:
     if ffuf_done:
         log("warn", "ffuf 无有效命中，回退内置 HTTP 路径探测")
+    action("路径探测兜底", "内置 HTTP 客户端", "done", f"{len(bases)} 个基点 × {len(paths)} 条路径")
     jobs = [(b, p) for b in bases for p in paths]
     def job(bp):
         b, p = bp
@@ -120,7 +138,7 @@ if not results:
             progress("paths", 5 + 85 * done / max(1, len(jobs)), f"已探测 {done}/{len(jobs)}")
         if isinstance(r, dict) and "_error" in r:
             continue
-        if r["status"] not in (200, 204, 206, 301, 302):
+        if r["status"] not in (200, 204, 206, 301, 302, 401, 403):
             continue
         bs, bl = baseline.get(b, (404, 0))
         if r["status"] == bs and abs(r["length"] - bl) <= max(60, bl * 0.05):
@@ -134,10 +152,7 @@ if not results:
 
 # ---------------------------------------------------------------- 归一化
 # 范围复核：只允许目标根域/子域，或本次已解析出的授权 IP
-allowed_ips = set()
-ipfile = Path(work) / "ips.txt"
-if ipfile.exists():
-    allowed_ips = {x.strip() for x in ipfile.read_text(encoding="utf-8").splitlines() if x.strip()}
+action("敏感路径规则匹配", "内置规则", "done")
 seen, uniq = set(), []
 for r in results:
     h = urlparse(r["url"]).hostname or ""

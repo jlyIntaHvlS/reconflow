@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
-from common import (SERVICE_MAP, emit, load_data, log, parse_ports, progress, record,
+from common import (SERVICE_MAP, action, emit, load_data, log, parse_ports, progress, record,
                     run_tool, save_data, stage_args, stat, tcp_probe, tool)
 import common
 
@@ -64,6 +64,7 @@ if tool("nmap") and targets:
                 rows.append({"host": host, "port": port, "service": SERVICE_MAP.get(port, p[4] if len(p) > 4 else "unknown"),
                              "banner": "", "source": "nmap"})
     log("ok", f"nmap 发现 {len(rows)} 个开放端口")
+    action("端口扫描", "nmap", "done", f"{len(rows)} 个开放端口")
 # ---------------------------------------------------------------- naabu
 elif tool("naabu") and targets:
     log("info", "调用 naabu 端口扫描")
@@ -77,6 +78,7 @@ elif tool("naabu") and targets:
                 rows.append({"host": h, "port": int(p), "service": SERVICE_MAP.get(int(p), "unknown"),
                              "banner": "", "source": "naabu"})
     log("ok", f"naabu 发现 {len(rows)} 个开放端口")
+    action("端口扫描", "naabu", "done", f"{len(rows)} 个开放端口")
 # ---------------------------------------------------------------- 内置兜底
 if not rows and targets:
     log("info", "使用内置 TCP 连接扫描（含 banner 抓取）")
@@ -95,6 +97,9 @@ if not rows and targets:
             rows.append({"host": h, "port": p, "service": SERVICE_MAP.get(p, "unknown"),
                          "banner": r.get("banner", ""), "source": "tcp-connect"})
     log("ok", f"内置扫描发现 {len(rows)} 个开放端口")
+    action("端口扫描", "nmap", "skipped", "工具不可用")
+    action("端口扫描", "naabu", "skipped", "工具不可用")
+    action("TCP 连接探测", "内置探测", "done", f"{len(rows)} 个开放端口")
 
 # ---------------------------------------------------------------- 归一化
 seen, uniq = set(), []
@@ -106,6 +111,7 @@ for r in rows:
             r["service"] = SERVICE_MAP.get(r["port"], "unknown")
         uniq.append(r)
 uniq.sort(key=lambda x: (x["host"], x["port"]))
+action("服务与 banner 识别", "内置规则", "done", f"{len(uniq)} 个端口")
 save_data(work, "ports.json", uniq)
 for r in uniq:
     record("port", r, "ports")

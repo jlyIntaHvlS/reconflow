@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
-from common import (emit, http_bytes, http_fetch, load_data, log, parallel, progress, record,
+from common import (action, emit, http_bytes, http_fetch, load_data, log, parallel, progress, record,
                     run_tool, save_data, stage_args, stat, tls_info, tool)
 from fingerprint import detect, favicon_hash
 import common
@@ -58,8 +58,10 @@ if tool("httpx"):
     except Exception as e:
         log("warn", f"httpx 结果解析异常：{str(e)[:100]}")
     log("ok", f"httpx 报存活 {len(httpx_hits)} 个")
+    action("HTTP 存活探测", "httpx", "done", f"存活 {len(httpx_hits)} 个")
 else:
     log("warn", "httpx 不可用，使用内置 HTTP 探测")
+    action("HTTP 存活探测", "httpx", "skipped", "工具不可用")
 progress("alive", 45, "补齐响应头与正文")
 
 # ---------------------------------------------------------------- 详细抓取
@@ -122,6 +124,8 @@ if not alive:
     log("warn", "批量探测无结果，对根域执行兜底探测")
     for u in (f"https://{root}", f"http://{root}"):
         push(http_fetch(u, timeout=cfg["timeout"]), u)
+action("存活探测兜底", "内置 HTTP 客户端", "done", f"{len(targets)} 个 URL")
+action("Web 指纹识别", "内置指纹库", "done", f"{sum(len(r['tech']) for r in alive)} 条指纹")
 
 # ---------------------------------------------------------------- HTTP 方法 / TLS
 if cfg["methods"] and alive:
@@ -152,6 +156,9 @@ if fav_targets:
             continue
         r["favicon_hash"] = h
         r["tech"].append({"name": f"favicon:{h}", "version": "", "category": "Favicon"})
+    action("favicon 指纹", "内置哈希", "done", f"{sum(1 for r in alive if r.get('favicon_hash'))} 个站点")
+else:
+    action("favicon 指纹", "内置哈希", "skipped", "无存活站点")
 
 tls_rows = []
 if cfg["tls"]:
@@ -162,6 +169,10 @@ if cfg["tls"]:
     for h, t in parallel(lambda h: tls_info(h, 443, cfg["timeout"]), tls_hosts[:25], workers=8):
         if isinstance(t, dict) and "_error" not in t:
             tls_rows.append(t)
+if cfg["tls"]:
+    action("TLS 证书核查", "内置 TLS 检测", "done", f"{len(tls_rows)} 项")
+else:
+    action("TLS 证书核查", "内置 TLS 检测", "skipped", "档位未启用")
 save_data(work, "tls.json", tls_rows)
 
 save_data(work, "alive.json", alive)

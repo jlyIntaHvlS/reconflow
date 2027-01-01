@@ -22,22 +22,41 @@ PY = sys.executable
 
 STAGES = [
     {"key": "subdomain", "label": "子域名枚举", "script": "01_subdomain.py", "timeout": 300,
-     "desc": "被动情报 / 证书透明 / DNS 爆破 / 泛解析检测"},
+     "desc": "被动情报 / 证书透明 / DNS 爆破 / 泛解析检测",
+     "actions": [("被动子域枚举", "subfinder"), ("被动枚举补充", "amass"),
+                 ("证书透明日志", "crt.sh"), ("被动情报源", "HackerTarget"),
+                 ("被动情报源", "RapidDNS"), ("被动情报源", "AnubisDB"),
+                 ("泛解析检测", "内置解析器"), ("DNS 字典爆破", "内置解析器")]},
     {"key": "dns", "label": "DNS 归一与 C 段聚合", "script": "02_dns.py", "timeout": 300,
-     "desc": "A/CNAME/NS/MX/TXT/AXFR、CDN 与 C 段统计"},
+     "desc": "A/CNAME/NS/MX/TXT/AXFR、CDN 与 C 段统计",
+     "actions": [("NS/MX/TXT 解析", "dig"), ("域传送检测", "dig"),
+                 ("A/CNAME 解析", "内置解析器"), ("C 段聚合", "内置聚合"),
+                 ("CDN 识别", "内置规则")]},
     {"key": "alive", "label": "存活探测与 Web 指纹", "script": "03_alive.py", "timeout": 420,
-     "desc": "HTTP 状态码 / 标题 / 组件指纹 / TLS 核查"},
+     "desc": "HTTP 状态码 / 标题 / 组件指纹 / TLS 核查",
+     "actions": [("HTTP 存活探测", "httpx"), ("存活探测兜底", "内置 HTTP 客户端"),
+                 ("Web 指纹识别", "内置指纹库"), ("TLS 证书核查", "内置 TLS 检测"),
+                 ("favicon 指纹", "内置哈希")]},
     {"key": "ports", "label": "端口与服务识别", "script": "04_ports.py", "timeout": 600,
-     "desc": "TCP 端口 / banner / 高危端口暴露面"},
+     "desc": "TCP 端口 / banner / 高危端口暴露面",
+     "actions": [("端口扫描", "nmap"), ("端口扫描", "naabu"),
+                 ("TCP 连接探测", "内置探测"), ("服务与 banner 识别", "内置规则")]},
     {"key": "paths", "label": "敏感路径探测", "script": "05_paths.py", "timeout": 600,
-     "desc": "配置文件 / 未授权端点 / 管理后台 / 备份"},
+     "desc": "配置文件 / 未授权端点 / 管理后台 / 备份",
+     "actions": [("路径探测", "ffuf"), ("路径探测兜底", "内置 HTTP 客户端"),
+                 ("软 404 基线过滤", "内置过滤"), ("敏感路径规则匹配", "内置规则")]},
     {"key": "vulns", "label": "漏洞检测与风险评级", "script": "06_vulns.py", "timeout": 600,
-     "desc": "内置规则引擎 + 可选 nuclei 模板"},
+     "desc": "内置规则引擎 + 可选 nuclei 模板",
+     "actions": [("漏洞规则引擎", "内置规则"), ("模板化漏洞检测", "nuclei")]},
     {"key": "yakit", "label": "Yakit 原生能力增强", "script": "08_yakit.py", "timeout": 240,
-     "desc": "调用 Yak 原生风险脚本，桥接进平台事件流与报告"},
+     "desc": "调用 Yak 原生风险脚本，桥接进平台事件流与报告",
+     "actions": [("原生风险脚本", "Yak")]},
     {"key": "report", "label": "报告生成", "script": "07_report.py", "timeout": 120,
-     "desc": "HTML / Markdown / JSON 交付物"},
+     "desc": "HTML / Markdown / JSON 交付物",
+     "actions": [("HTML / Markdown / JSON 报告", "内置报告引擎")]},
 ]
+for _s in STAGES:
+    _s["actions"] = [{"name": n, "tool": t} for n, t in _s.get("actions", [])]
 
 # 从引擎公共库读工具可用性（避免依赖注入）
 sys.path.insert(0, str(ROOT / "engine"))
@@ -103,6 +122,7 @@ class ScanManager:
         (workdir / "tools.json").write_text(json.dumps(tools, ensure_ascii=False, indent=1), encoding="utf-8")
         db.add_log(tid, "info", "可用外部工具：" + (", ".join(k for k, v in tools.items() if v) or "无（内置引擎兜底）"))
         db.set_stage(tid, "scope", "授权与范围校验", "done", 100, {"tools": sum(tools.values())})
+        db.add_stage_action(tid, {"stage": "scope", "name": "授权与范围校验", "tool": "内置校验", "status": "done"})
 
         total = len(STAGES)
         for i, s in enumerate(STAGES):
@@ -250,6 +270,10 @@ class ScanManager:
             stats[k] = v
         elif typ == "progress":
             db.set_stage(tid, stage, "", "running", e.get("pct", 0))
+        elif typ == "action":
+            db.add_stage_action(tid, {"stage": e.get("stage") or stage, "name": e.get("name", ""),
+                                      "tool": e.get("tool", ""), "status": e.get("status", "done"),
+                                      "detail": e.get("detail", "")})
         elif typ == "meta":
             meta.update({k: v for k, v in e.items() if k not in ("type", "stage", "ts")})
             meta["stage_" + str(e.get("stage"))] = True

@@ -11,7 +11,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
-from common import (emit, load_data, log, parallel, progress, record, resolve_v4,
+from common import (action, emit, load_data, log, parallel, progress, record, resolve_v4,
                     run_tool, save_data, stage_args, stat, tool, dig)
 from fingerprint import CDN_HINTS
 import common
@@ -24,7 +24,7 @@ log("info", f"[DNS 解析] 启动，待解析 {len(subs)} 个域名")
 progress("dns", 5, "解析 A / CNAME 记录")
 
 # ---------------------------------------------------------------- NS / MX / TXT / AXFR
-ns = dig(root, "NS") or [x.rstrip(".") for x in dig(root, "NS")]
+ns = [x.rstrip(".") for x in (dig(root, "NS") or [])]
 mx = dig(root, "MX")
 txt = dig(root, "TXT")
 axfr = ""
@@ -35,6 +35,8 @@ if tool("dig") and ns:
             axfr = n.rstrip(".")
             break
 log("info", f"NS: {len(ns)} | MX: {len(mx)} | TXT: {len(txt)} | AXFR: {'可用(' + axfr + ')' if axfr else '已限制'}")
+action("NS/MX/TXT 解析", "dig", "done", f"NS {len(ns)} / MX {len(mx)} / TXT {len(txt)}")
+action("域传送检测", "dig", "done", f"AXFR {'可用：' + axfr if axfr else '已限制'}")
 if ns:
     stat("ns", len(ns), "dns")
 
@@ -83,6 +85,9 @@ for r in rows:
                      "source": r["source"], "status": 0, "title": "", "tech": "", "server": ""}, "dns")
 
 ips = sorted({ip for r in rows for ip in r["ips"] if common.is_public_ip(ip)})
+action("A/CNAME 解析", "内置解析器", "done", f"解析 {len(rows)} 个域名")
+action("C 段聚合", "内置聚合", "done", f"{len(csegments)} 个 C 段")
+action("CDN 识别", "内置规则", "done", f"{cdn_count} 个 CDN 资产")
 save_data(work, "hosts.json", rows)
 (Path(work) / "ips.txt").write_text("\n".join(ips) + "\n", encoding="utf-8")
 save_data(work, "dns_meta.json", {"ns": ns, "mx": mx, "txt": txt, "axfr": axfr,

@@ -48,6 +48,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                         "img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -100,7 +103,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({
                 "version": VERSION, "projects": db.get_projects(), "tasks": db.get_tasks(),
                 "tools": tools_report(), "profiles": {k: v["label"] for k, v in PROFILES.items()},
-                "stages": [{"key": s["key"], "label": s["label"], "desc": s["desc"]} for s in STAGES],
+                "stages": [{"key": s["key"], "label": s["label"], "desc": s["desc"],
+                             "actions": s.get("actions", [])} for s in STAGES],
                 "active": [t["id"] for t in db.get_tasks() if t["status"] in ("queued", "running")],
             })
         if path == "/api/companies":
@@ -129,6 +133,7 @@ class Handler(BaseHTTPRequestHandler):
             if not sub:
                 d = dict(t)
                 d["stages"] = db.get_stages(tid)
+                d["stage_actions"] = db.get_stage_actions(tid)
                 d["counts"] = db.counts(tid)
                 for f in ("stats", "meta", "report"):
                     try:
@@ -143,7 +148,12 @@ class Handler(BaseHTTPRequestHandler):
             if sub == "vulns":
                 return self._json({"rows": db.get_vulns(tid, one("severity"), one("q"))})
             if sub == "logs":
-                return self._json({"rows": db.get_logs(tid, int(one("since", "0") or 0))})
+                try:
+                    since = max(0, int(one("since", "0") or 0))
+                    limit = min(2000, max(1, int(one("limit", "400") or 400)))
+                except (TypeError, ValueError):
+                    return self._err("since/limit 参数不合法", 400)
+                return self._json({"rows": db.get_logs(tid, since, limit)})
             if sub == "report":
                 fmt = one("format", "html")
                 files = {"html": "report.html", "md": "report.md", "json": "report.json"}

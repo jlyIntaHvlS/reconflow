@@ -51,6 +51,34 @@ class TestScope(unittest.TestCase):
         self.assertEqual(common.parse_ports("80,443,8000-8002"), [80, 443, 8000, 8001, 8002])
         self.assertEqual(common.parse_ports("bad"), [])
 
+    def test_parse_ports_large_range_not_truncated(self):
+        ports = common.parse_ports("1-600")
+        self.assertEqual(len(ports), 600)
+        self.assertEqual(ports[0], 1)
+        self.assertEqual(ports[-1], 600)
+        self.assertEqual(common.parse_ports("700-600"), [])
+        self.assertEqual(common.parse_ports("0,70000,80"), [80])
+
+    def test_scope_private_ip_opt_in(self):
+        self.assertFalse(common.in_scope("10.0.0.5", "example.com"))
+        self.assertTrue(common.in_scope("10.0.0.5", "example.com", allow_private=True))
+        self.assertTrue(common.in_scope("10.0.0.5", "10.0.0.5", allow_private=True))
+        self.assertFalse(common.in_scope("10.0.0.5", "10.0.0.5"))
+
+    def test_action_event_shape(self):
+        seen = []
+        old = common.emit
+        common.emit = lambda e: seen.append(e)
+        try:
+            common.action("端口扫描", "nmap", "done", "x" * 500)
+        finally:
+            common.emit = old
+        self.assertEqual(seen[0]["type"], "action")
+        self.assertEqual(seen[0]["name"], "端口扫描")
+        self.assertEqual(seen[0]["tool"], "nmap")
+        self.assertEqual(seen[0]["status"], "done")
+        self.assertLessEqual(len(seen[0]["detail"]), 300)
+
 
 class TestFingerprint(unittest.TestCase):
     def test_favicon_hash_matches_shodan_algorithm(self):
@@ -88,6 +116,7 @@ class TestServerAPI(unittest.TestCase):
                 time.sleep(0.1)
         # 直接写入一条项目记录，避免通过 API 触发真实扫描
         dbp = Path(cls.tmp.name) / "reconflow.db"
+        cls.dbp = dbp
         con = sqlite3.connect(dbp)
         con.execute("INSERT INTO projects(name,domain,description,profile,authorized,created_at) "
                     "VALUES(?,?,?,?,?,?)", ("demo", "example.com", "", "standard", 1, "2026-01-01 00:00:00"))
@@ -129,6 +158,24 @@ class TestServerAPI(unittest.TestCase):
         code, _, raw = self._req("/")
         self.assertEqual(code, 200)
         self.assertIn(b"ReconFlow", raw)
+        self.assertIn(b'id="stageActions"', raw)
+
+    def test_stage_actions_endpoint(self):
+        con = sqlite3.connect(self.dbp)
+        cur = con.execute("INSERT INTO tasks(project_id,status,profile,started_at,finished_at) VALUES(1,'completed','standard','2026-01-01','2026-01-01')")
+        tid = cur.lastrowid
+        con.execute("INSERT INTO stage_actions(task_id,stage,seq,name,tool,status,detail,ts) VALUES(?,?,?,?,?,?,?,?)",
+                    (tid, "subdomain", 0, "被动子域枚举", "subfinder", "done", "12", "2026-01-01 00:00:01"))
+        con.execute("INSERT INTO stage_actions(task_id,stage,seq,name,tool,status,detail,ts) VALUES(?,?,?,?,?,?,?,?)",
+                    (tid, "paths", 0, "路径探测", "ffuf", "skipped", "no tool", "2026-01-01 00:00:02"))
+        con.commit()
+        con.close()
+        code, _, raw = self._req(f"/api/tasks/{tid}")
+        self.assertEqual(code, 200)
+        obj = json.loads(raw)
+        self.assertTrue(all(a["name"] and a["tool"] for a in obj["stage_actions"]))
+        self.assertEqual([(a["stage"], a["status"]) for a in obj["stage_actions"]],
+                         [("subdomain", "done"), ("paths", "skipped")])
 
     def test_content_type_guard(self):
         code, _, _ = self._req("/api/projects", {"name": "x", "domain": "example.com", "authorized": True},

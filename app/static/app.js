@@ -44,6 +44,8 @@
       'sev.严重': 'Critical', 'sev.高危': 'High', 'sev.中危': 'Medium', 'sev.低危': 'Low', 'sev.信息': 'Info',
       'status.completed': 'Completed', 'status.running': 'Scanning', 'status.queued': 'Queued', 'status.cancelled': 'Cancelled', 'status.failed': 'Error',
       'st.pending': 'Pending', 'st.running': 'Running', 'st.done': 'Done', 'st.failed': 'Failed', 'st.skipped': 'Skipped',
+      'act.title': 'Actions & tools', 'act.done': 'Done', 'act.running': 'Running', 'act.pending': 'Pending',
+      'act.skipped': 'Skipped', 'act.failed': 'Failed', 'act.empty': 'No actions recorded',
       'task.defaultName': 'Assessment',
       'toast.started': 'Scan started: ', 'toast.stopSent': 'Stop requested', 'toast.reportNotReady': 'Report is ready when the scan completes',
       'vuln.assetUrl': 'Asset / URL', 'vuln.meta': 'Category / Confidence / CVSS', 'vuln.rule': 'Rule',
@@ -104,6 +106,8 @@
       'sev.严重': '严重', 'sev.高危': '高危', 'sev.中危': '中危', 'sev.低危': '低危', 'sev.信息': '信息',
       'status.completed': '已完成', 'status.running': '扫描中', 'status.queued': '排队中', 'status.cancelled': '已取消', 'status.failed': '异常',
       'st.pending': '等待', 'st.running': '进行中', 'st.done': '完成', 'st.failed': '异常', 'st.skipped': '跳过',
+      'act.title': '动作与工具', 'act.done': '已完成', 'act.running': '执行中', 'act.pending': '待执行',
+      'act.skipped': '已跳过', 'act.failed': '失败', 'act.empty': '暂无动作记录',
       'task.defaultName': '评估任务',
       'toast.started': '扫描已启动：', 'toast.stopSent': '已发送停止指令', 'toast.reportNotReady': '任务完成后可查看报告',
       'vuln.assetUrl': '资产 / URL', 'vuln.meta': '分类 / 可信度 / CVSS', 'vuln.rule': '规则编号',
@@ -142,8 +146,29 @@
     ports: 'Ports & services', paths: 'Sensitive paths', vulns: 'Vulnerability checks',
     yakit: 'Yakit scripts', report: 'Report',
   };
-  const STAGE_JUMP = { subdomain: ['assets', 'subdomain'], dns: ['assets', 'host'], alive: ['assets', 'url'],
-    ports: ['ports', ''], paths: ['assets', 'path'], vulns: ['vulns', ''], yakit: ['vulns', ''], report: ['report', ''] };
+  const ACT_EN = {
+    '被动子域枚举': 'Passive subdomain enumeration', '被动枚举补充': 'Passive enum supplement',
+    '证书透明日志': 'Certificate transparency', '被动情报源': 'Passive intel source',
+    '泛解析检测': 'Wildcard DNS check', 'DNS 字典爆破': 'DNS brute force',
+    'NS/MX/TXT 解析': 'NS/MX/TXT lookup', '域传送检测': 'Zone transfer check',
+    'A/CNAME 解析': 'A/CNAME resolution', 'C 段聚合': 'C-class aggregation', 'CDN 识别': 'CDN detection',
+    'HTTP 存活探测': 'HTTP liveness probe', '存活探测兜底': 'Liveness fallback',
+    'Web 指纹识别': 'Web fingerprinting', 'TLS 证书核查': 'TLS certificate check', 'favicon 指纹': 'Favicon fingerprint',
+    '端口扫描': 'Port scan', 'TCP 连接探测': 'TCP connect probe', '服务与 banner 识别': 'Service & banner ID',
+    '路径探测': 'Path discovery', '路径探测兜底': 'Path probe fallback',
+    '软 404 基线过滤': 'Soft-404 baseline filter', '敏感路径规则匹配': 'Sensitive path matching',
+    '漏洞规则引擎': 'Rule engine', '模板化漏洞检测': 'Template vulnerability scan',
+    '原生风险脚本': 'Native risk scripts', 'HTML / Markdown / JSON 报告': 'HTML / Markdown / JSON report',
+    '授权与范围校验': 'Authorization & scope check',
+    '内置解析器': 'Built-in resolver', '内置聚合': 'Built-in aggregator', '内置规则': 'Built-in rules',
+    '内置过滤': 'Built-in filter', '内置探测': 'Built-in probe', '内置 HTTP 客户端': 'Built-in HTTP client',
+    '内置 TLS 检测': 'Built-in TLS check', '内置哈希': 'Built-in hash', '内置指纹库': 'Built-in fingerprint DB',
+    '内置报告引擎': 'Built-in report engine', '内置规则引擎': 'Built-in rule engine',
+  };
+  const TOOL_EN = {'内置解析器': 'built-in resolver', '内置聚合': 'built-in aggregator', '内置规则': 'built-in rules',
+    '内置过滤': 'built-in filter', '内置探测': 'built-in probe', '内置 HTTP 客户端': 'built-in HTTP', '内置 TLS 检测': 'built-in TLS'};
+  const toolLabel = (name) => LANG === 'en' ? (TOOL_EN[name] || name) : name;
+  const actLabel = (name) => LANG === 'en' ? (ACT_EN[name] || name) : name;
 
   const SEV = ['严重', '高危', '中危', '低危', '信息'];
   const SEVC = {'严重': '#e5484d', '高危': '#f76b15', '中危': '#e0aa20', '低危': '#3e9ddd', '信息': '#6b7893'};
@@ -160,7 +185,7 @@
 
   let S = {
     view: 'scan', taskId: null, profile: 'standard', stages: [], projects: [], tasks: [], lastLog: 0, tab: 'overview',
-    assetKind: '', sev: '', vulns: [], assets: [], ports: [], task: null, running: false,
+    assetKind: '', sev: '', vulns: [], assets: [], ports: [], task: null, running: false, stageOpen: null,
     companies: [], coId: null, coDetail: null, coSig: '', coKind: '', coSearch: '', coInterval: 0,
   };
 
@@ -246,8 +271,9 @@
     };
     $('stageFlow').onclick = e => {
       const b = e.target.closest('.stage-node'); if (!b) return;
-      const j = STAGE_JUMP[b.dataset.stage] || [];
-      jump(j[0] || 'overview', j[1] || '');
+      const key = b.dataset.stage;
+      S.stageOpen = S.stageOpen === key ? null : key;
+      renderStages(S.task ? (S.task.stages || []) : []);
     };
     $('assetKinds').onclick = e => {
       const c = e.target.closest('.chip'); if (!c) return;
@@ -409,11 +435,53 @@
     $('stageFlow').innerHTML = S.stages.map((s, i) => {
       const r = byKey[s.key] || {status: 'pending', progress: 0};
       const pct = r.status === 'done' ? 100 : (r.progress || 0);
-      return `<button class="stage-node ${r.status}" data-stage="${esc(s.key)}">
+      const open = S.stageOpen === s.key ? ' open' : '';
+      return `<button class="stage-node ${r.status}${open}" data-stage="${esc(s.key)}">
         <div class="sn-i">${String(i + 1).padStart(2, '0')} · ${esc(t('st.' + r.status) || r.status)}</div>
         <div class="sn-l">${esc(stageLabel(s))}</div>
         <div class="sn-bar" style="width:${pct}%"></div></button>`;
     }).join('');
+    renderStageActions(stages);
+  }
+
+  function stageActionsFor(key, r) {
+    const meta = S.stages.find(s => s.key === key) || {};
+    const cat = (meta.actions || []).map(a => ({name: a.name, tool: a.tool, status: ''}));
+    const rt = ((S.task && S.task.stage_actions) || []).filter(x => x.stage === key);
+    const out = [];
+    rt.forEach(x => {
+      const hit = cat.find(c => c.name === x.name && c.tool === x.tool && !out.includes(c));
+      if (hit) out.push({...hit, status: x.status || 'done'});
+      else out.push({name: x.name, tool: x.tool, status: x.status || 'done'});
+    });
+    if (!rt.length) return cat.map(a => ({...a, status: (r.status === 'done' || r.status === 'failed') ? '' : 'pending'}));
+    if (r.status === 'running' || r.status === 'pending') {
+      cat.forEach(c => {
+        if (!out.some(o => o.name === c.name && o.tool === c.tool)) out.push({...c, status: 'pending'});
+      });
+    }
+    return out;
+  }
+
+  function renderStageActions(stages) {
+    const el = $('stageActions');
+    if (!S.stageOpen) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    const key = S.stageOpen;
+    const meta = S.stages.find(s => s.key === key) || {label: key};
+    const byKey = Object.fromEntries((stages || []).map(s => [s.stage, s]));
+    const r = byKey[key] || {status: 'pending', progress: 0};
+    const rows = stageActionsFor(key, r);
+    const list = rows.length ? rows.map((a, i) => {
+      const st = a.status ? ` act-${esc(a.status)}` : '';
+      const badge = a.status ? `<span class="sa-st">${esc(t('act.' + a.status) || a.status)}</span>` : '';
+      return `<div class="sa-item${st}">
+        <span class="sa-dot"></span><span class="sa-idx">${String(i + 1).padStart(2, '0')}</span>
+        <span class="sa-name">${esc(actLabel(a.name))}</span>
+        <span class="sa-tool mono">${esc(toolLabel(a.tool))}</span>${badge}</div>`;
+    }).join('') : `<div class="sa-empty">${esc(t('act.empty'))}</div>`;
+    el.innerHTML = `<div class="sa-head"><span class="sa-title">${esc(stageLabel(meta))}</span>
+      <span class="sa-sub">${esc(t('act.title'))}</span></div><div class="sa-list">${list}</div>`;
+    el.classList.remove('hidden');
   }
 
   function appendLogs(rows) {

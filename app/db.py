@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import threading
+from contextlib import contextmanager
 import time
 from datetime import datetime
 from pathlib import Path
@@ -19,13 +20,22 @@ def now():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+@contextmanager
 def conn():
+    """每个请求/操作一个连接，事务提交或回滚后关闭，避免连接泄漏。"""
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(str(DB_PATH), timeout=15)
     c.row_factory = sqlite3.Row
-    c.execute("PRAGMA journal_mode=WAL")
-    c.execute("PRAGMA busy_timeout=8000")
-    return c
+    try:
+        c.execute("PRAGMA journal_mode=WAL")
+        c.execute("PRAGMA busy_timeout=8000")
+        yield c
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
 
 
 SCHEMA = """
@@ -72,6 +82,10 @@ CREATE TABLE IF NOT EXISTS company_assets (
   id INTEGER PRIMARY KEY AUTOINCREMENT, company_id INTEGER NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL,
   state TEXT DEFAULT 'active', first_seen TEXT, last_seen TEXT, gone_at TEXT DEFAULT '',
   UNIQUE(company_id, kind, value));
+CREATE TABLE IF NOT EXISTS stage_actions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL, stage TEXT, seq INTEGER DEFAULT 0,
+  name TEXT, tool TEXT, status TEXT DEFAULT 'done', detail TEXT DEFAULT '', ts TEXT,
+  UNIQUE(task_id, stage, seq));
 CREATE TABLE IF NOT EXISTS company_changes (
   id INTEGER PRIMARY KEY AUTOINCREMENT, company_id INTEGER NOT NULL, scan_id INTEGER NOT NULL,
   change TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, ts TEXT);
@@ -79,6 +93,7 @@ CREATE INDEX IF NOT EXISTS idx_assets_task ON assets(task_id);
 CREATE INDEX IF NOT EXISTS idx_vulns_task ON vulns(task_id);
 CREATE INDEX IF NOT EXISTS idx_logs_task ON logs(task_id);
 CREATE INDEX IF NOT EXISTS idx_ports_task ON ports(task_id);
+CREATE INDEX IF NOT EXISTS idx_stage_actions_task ON stage_actions(task_id);
 """
 
 
@@ -144,9 +159,16 @@ def get_tasks(project_id=None, limit=30):
         return [dict(r) for r in c.execute(q, args).fetchall()]
 
 
+TASK_COLUMNS = {"project_id", "status", "stage", "progress", "profile", "started_at",
+                "finished_at", "stats", "meta", "report", "workdir", "error"}
+
+
 def update_task(tid, **kw):
     if not kw:
         return
+    bad = [k for k in kw if k not in TASK_COLUMNS]
+    if bad:
+        raise ValueError(f"unknown tasks column: {', '.join(sorted(bad))}")
     with _lock, conn() as c:
         sets = ",".join(f"{k}=?" for k in kw)
         c.execute(f"UPDATE tasks SET {sets} WHERE id=?", (*kw.values(), tid))
@@ -154,6 +176,8 @@ def update_task(tid, **kw):
 
 def get_task_json(tid, field):
     t = get_task(tid)
+    if not t:
+        return {}
     try:
         return json.loads(t.get(field) or "{}")
     except Exception:
@@ -164,8 +188,9 @@ def set_stage(tid, stage, label, status, progress=0, counts=None):
     with _lock, conn() as c:
         r = c.execute("SELECT id FROM stage_runs WHERE task_id=? AND stage=?", (tid, stage)).fetchone()
         if r:
-            c.execute("UPDATE stage_runs SET status=?,progress=?,counts=?,finished_at=CASE WHEN ? IN ('done','failed','skipped') THEN ? ELSE finished_at END WHERE id=?",
-                      (status, progress, json.dumps(counts or {}), status, now() if status in ("done", "failed", "skipped") else "", r["id"]))
+            c.execute("UPDATE stage_runs SET label=CASE WHEN ?<>'' THEN ? ELSE label END,status=?,progress=?,counts=?,finished_at=CASE WHEN ? IN ('done','failed','skipped') THEN ? ELSE finished_at END WHERE id=?",
+                      (label, label, status, progress, json.dumps(counts or {}), status,
+                       now() if status in ("done", "failed", "skipped") else "", r["id"]))
         else:
             c.execute("INSERT INTO stage_runs(task_id,stage,label,status,progress,started_at,counts) VALUES(?,?,?,?,?,?,?)",
                       (tid, stage, label, status, progress, now(), json.dumps(counts or {})))
@@ -199,13 +224,23 @@ def add_asset(tid, d):
 
 
 def add_port(tid, d):
+    try:
+        port = int(d.get("port", 0))
+    except (TypeError, ValueError):
+        return
+    if not 0 < port < 65536:
+        return
     with _lock, conn() as c:
         c.execute("INSERT OR IGNORE INTO ports(task_id,host,port,service,banner,source,ts) VALUES(?,?,?,?,?,?,?)",
-                  (tid, d.get("host", ""), int(d.get("port", 0)), d.get("service", ""),
+                  (tid, d.get("host", ""), port, d.get("service", ""),
                    (d.get("banner") or "")[:400], d.get("source", ""), now()))
 
 
 def add_vuln(tid, v):
+    try:
+        cvss = float(v.get("cvss") or 0)
+    except (TypeError, ValueError):
+        cvss = 0.0
     with _lock, conn() as c:
         c.execute("""INSERT OR IGNORE INTO vulns(task_id,rule,title,severity,category,asset,url,description,
                      evidence,remediation,confidence,cwe,owasp,cve,cvss,source,ts)
@@ -214,7 +249,11 @@ def add_vuln(tid, v):
                    v.get("category", ""), v.get("asset", ""), v.get("url", ""),
                    v.get("description", ""), (v.get("evidence") or "")[:1200], v.get("remediation", ""),
                    v.get("confidence", "疑似"), v.get("cwe", ""), v.get("owasp", ""), v.get("cve", ""),
-                   float(v.get("cvss") or 0), v.get("source", ""), now()))
+                   cvss, v.get("source", ""), now()))
+
+
+def _like(q: str) -> str:
+    return "%" + str(q).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
 def get_assets(tid, kind=None, q="", limit=800):
@@ -224,8 +263,8 @@ def get_assets(tid, kind=None, q="", limit=800):
             sql += " AND kind=?"
             args.append(kind)
         if q:
-            sql += " AND (value LIKE ? OR title LIKE ? OR ip LIKE ?)"
-            args += [f"%{q}%"] * 3
+            sql += " AND (value LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\' OR ip LIKE ? ESCAPE '\\')"
+            args += [_like(q)] * 3
         sql += " ORDER BY id LIMIT ?"
         args.append(limit)
         return [dict(r) for r in c.execute(sql, args).fetchall()]
@@ -244,11 +283,30 @@ def get_vulns(tid, severity="", q="", limit=800):
             sql += " AND severity=?"
             args.append(severity)
         if q:
-            sql += " AND (title LIKE ? OR asset LIKE ? OR url LIKE ? OR rule LIKE ?)"
-            args += [f"%{q}%"] * 4
+            sql += " AND (title LIKE ? ESCAPE '\\' OR asset LIKE ? ESCAPE '\\' OR url LIKE ? ESCAPE '\\' OR rule LIKE ? ESCAPE '\\')"
+            args += [_like(q)] * 4
         sql += " ORDER BY CASE severity WHEN '严重' THEN 4 WHEN '高危' THEN 3 WHEN '中危' THEN 2 WHEN '低危' THEN 1 ELSE 0 END DESC, id LIMIT ?"
         args.append(limit)
         return [dict(r) for r in c.execute(sql, args).fetchall()]
+
+
+def add_stage_action(tid, d):
+    stage = str(d.get("stage", ""))[:40]
+    name = str(d.get("name", ""))[:160]
+    if not stage or not name:
+        return
+    with _lock, conn() as c:
+        row = c.execute("SELECT COALESCE(MAX(seq), -1) FROM stage_actions WHERE task_id=? AND stage=?",
+                        (tid, stage)).fetchone()
+        seq = int(row[0]) + 1
+        c.execute("INSERT OR REPLACE INTO stage_actions(task_id,stage,seq,name,tool,status,detail,ts) VALUES(?,?,?,?,?,?,?,?)",
+                  (tid, stage, seq, name, str(d.get("tool", ""))[:120], str(d.get("status", "done"))[:20],
+                   str(d.get("detail", ""))[:300], now()))
+
+
+def get_stage_actions(tid):
+    with conn() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM stage_actions WHERE task_id=? ORDER BY id", (tid,)).fetchall()]
 
 
 def counts(tid):
@@ -268,7 +326,7 @@ def counts(tid):
 
 def delete_task(tid):
     with _lock, conn() as c:
-        for t in ("assets", "ports", "vulns", "logs", "stage_runs"):
+        for t in ("assets", "ports", "vulns", "logs", "stage_runs", "stage_actions"):
             c.execute(f"DELETE FROM {t} WHERE task_id=?", (tid,))
         c.execute("DELETE FROM tasks WHERE id=?", (tid,))
 
@@ -276,7 +334,7 @@ def delete_task(tid):
 def delete_project(pid):
     with _lock, conn() as c:
         ids = [r[0] for r in c.execute("SELECT id FROM tasks WHERE project_id=?", (pid,))]
-        for t in ("assets", "ports", "vulns", "logs", "stage_runs"):
+        for t in ("assets", "ports", "vulns", "logs", "stage_runs", "stage_actions"):
             c.execute(f"DELETE FROM {t} WHERE task_id IN (SELECT id FROM tasks WHERE project_id=?)", (pid,))
         c.execute("DELETE FROM tasks WHERE project_id=?", (pid,))
         c.execute("DELETE FROM projects WHERE id=?", (pid,))

@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
-from common import (WORDLISTS, emit, http_fetch, in_scope, log, parallel, progress,
+from common import (WORDLISTS, action, emit, http_fetch, in_scope, log, parallel, progress,
                     record, resolve_v4, run_tool, save_data, stage_args, stat, tool, valid_domain)
 import common
 
@@ -49,6 +49,7 @@ if cfg["sub_sources"] and tool("subfinder"):
     rc, out, err = run_tool(["subfinder", "-d", root, "-silent", "-timeout", "8", "-max-time", "1"], timeout=tmo)
     n = add(out.splitlines(), "subfinder")
     log("ok", f"subfinder 发现 {n} 个子域名" + (f"（{err.strip()[:80]}）" if rc not in (0,) and err.strip() else ""))
+    action("被动子域枚举", "subfinder", "done", f"发现 {n} 个")
     # 被动源偶发限流时，用 amass passive 兜底，避免子域阶段空手而归
     if n == 0 and tool("amass") and a.profile != "quick":
         log("info", "subfinder 无结果，改用 amass passive 补充")
@@ -60,8 +61,10 @@ if cfg["sub_sources"] and tool("subfinder"):
             lines += af.read_text(encoding="utf-8", errors="replace").splitlines()
         n2 = add(lines, "amass passive")
         log("ok", f"amass passive 发现 {n2} 个子域名")
+        action("被动枚举补充", "amass", "done", f"发现 {n2} 个")
 else:
     log("warn", "subfinder 不可用或档位跳过，改用内置被动源")
+    action("被动子域枚举", "subfinder", "skipped", "工具不可用或档位跳过")
 progress("subdomain", 15, "被动情报源")
 
 # ---------------------------------------------------------------- 被动源 2: 证书透明日志
@@ -105,11 +108,15 @@ if cfg["sub_sources"]:
     sources = [("证书透明日志 crt.sh", crtsh), ("HackerTarget", hackertarget),
                ("RapidDNS", rapiddns), ("AnubisDB", anubis)]
     for i, (name, fn) in enumerate(sources, 1):
+        atool = "crt.sh" if "crt.sh" in name else name
+        aname = "证书透明日志" if "crt.sh" in name else "被动情报源"
         try:
             n = add(fn(), name)
             log("ok" if n else "info", f"{name} 发现 {n} 个子域名")
+            action(aname, atool, "done", f"发现 {n} 个")
         except Exception as e:
             log("warn", f"{name} 源不可用：{str(e)[:100]}")
+            action(aname, atool, "skipped", str(e)[:120])
         progress("subdomain", 15 + 20 * i / len(sources), "被动情报源")
 
 # ---------------------------------------------------------------- 主动 DNS 爆破
@@ -124,6 +131,7 @@ if cfg["bruteforce"]:
     wildcard = bool(wc_ips)
     if wildcard:
         log("warn", f"检测到 DNS 泛解析（随机子域解析到 {','.join(wc_ips)}），爆破将按 IP 指纹去重")
+    action("泛解析检测", "内置解析器", "done", "命中泛解析" if wildcard else "未发现泛解析")
     log("info", f"DNS 字典爆破 {len(words)} 条，并发 {cfg['workers']}")
     candidates = [f"{w}.{root}" for w in words]
 
@@ -144,8 +152,10 @@ if cfg["bruteforce"]:
             found[d] = "DNS 字典爆破"
             n += 1
     log("ok", f"DNS 爆破新增 {n} 个子域名")
+    action("DNS 字典爆破", "内置解析器", "done", f"{len(words)} 条字典，新增 {n} 个")
 else:
     log("info", "快速核验档位跳过 DNS 字典爆破")
+    action("DNS 字典爆破", "内置解析器", "skipped", "快速核验档位跳过")
 progress("subdomain", 75, "结果归一化")
 
 # ---------------------------------------------------------------- 收尾：智能排序 + 可解析性优先

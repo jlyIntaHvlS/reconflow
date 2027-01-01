@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import base64
 import ipaddress
 import json
 import os
@@ -17,6 +18,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -51,6 +53,12 @@ def log(level: str, message: str, **extra) -> None:
     emit({"type": "log", "level": level, "message": str(message), **extra})
 
 
+def action(name: str, tool: str, status: str = "done", detail: str = "") -> None:
+    """记录一个已执行/跳过的扫描动作及其工具，供前端「步骤 → 动作」视图展示。"""
+    emit({"type": "action", "name": str(name), "tool": str(tool), "status": str(status),
+          "detail": str(detail)[:300]})
+
+
 def progress(stage: str, pct: float, label: str = "") -> None:
     emit({"type": "progress", "stage": stage, "pct": round(max(0, min(100, pct)), 1), "label": label})
 
@@ -70,7 +78,15 @@ def fatal(message: str) -> None:
 
 # --------------------------------------------------------------------------- 工作目录数据
 def workfile(work: str, name: str) -> Path:
-    return Path(work) / name
+    base = Path(work).resolve()
+    p = (base / name).resolve()
+    try:
+        inside = p.is_relative_to(base)
+    except AttributeError:
+        inside = str(p).startswith(str(base) + os.sep)
+    if not inside:
+        raise ValueError(f"workfile path escapes workdir: {name}")
+    return p
 
 
 def load_data(work: str, name: str, default=None):
@@ -87,8 +103,12 @@ def save_data(work: str, name: str, obj) -> None:
     p = workfile(work, name)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(p.suffix + ".tmp")
-    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(p)
+    data = json.dumps(obj, ensure_ascii=False, indent=1)
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, p)
 
 
 def append_data(work: str, name: str, rows: list) -> list:
@@ -112,7 +132,9 @@ def run_tool(cmd: list, timeout: int = 120, input_text: str | None = None):
         )
         return p.returncode, p.stdout or "", p.stderr or ""
     except subprocess.TimeoutExpired as e:
-        return 124, (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or ""), "timeout"
+        out = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        err = (e.stderr or b"").decode(errors="replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
+        return 124, out, ("timeout: " + err).strip()[:2000]
     except FileNotFoundError:
         return 127, "", "not found"
     except Exception as e:
@@ -176,13 +198,17 @@ def valid_domain(value: str) -> bool:
 
 
 def in_scope(host: str, root: str, allow_private: bool = False) -> bool:
-    """严格范围校验：只允许目标根域及其子域，默认拒绝内网/回环地址。"""
+    """严格范围校验：只允许目标根域及其子域；IP 仅允许公网地址。"""
     h = normalize_domain(host)
-    if not h:
+    r = normalize_domain(root)
+    if not h or not r:
         return False
-    if h == root or h.endswith("." + root):
-        return True
-    return False
+    try:
+        ipaddress.ip_address(h)
+        return is_public_ip(h, allow_private)
+    except ValueError:
+        pass
+    return h == r or h.endswith("." + r)
 
 
 def is_public_ip(ip: str, allow_private: bool = False) -> bool:
@@ -195,23 +221,26 @@ def is_public_ip(ip: str, allow_private: bool = False) -> bool:
         return False
 
 
-def resolve(host: str, timeout: float = 2.0) -> list:
-    """A/AAAA 解析 -> IPv4/IPv6 列表。"""
-    socket.setdefaulttimeout(timeout)
+def _getaddrinfo(host: str, family: int, timeout: float) -> list:
+    """带超时的 getaddrinfo；不修改进程全局 socket 超时。"""
+    ex = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    fut = ex.submit(socket.getaddrinfo, host, None, family, socket.SOCK_STREAM)
     try:
-        infos = socket.getaddrinfo(host, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
-        return sorted({i[4][0] for i in infos})
+        infos = fut.result(timeout=max(0.1, float(timeout)))
     except Exception:
         return []
+    finally:
+        ex.shutdown(wait=False)
+    return sorted({i[4][0] for i in infos})
+
+
+def resolve(host: str, timeout: float = 2.0) -> list:
+    """A/AAAA 解析 -> IPv4/IPv6 列表。"""
+    return _getaddrinfo(host, socket.AF_UNSPEC, timeout)
 
 
 def resolve_v4(host: str, timeout: float = 2.0) -> list:
-    socket.setdefaulttimeout(timeout)
-    try:
-        infos = socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)
-        return sorted({i[4][0] for i in infos})
-    except Exception:
-        return []
+    return _getaddrinfo(host, socket.AF_INET, timeout)
 
 
 def dig(query: str, qtype: str = "A", timeout: int = 6) -> list:
@@ -222,9 +251,12 @@ def dig(query: str, qtype: str = "A", timeout: int = 6) -> list:
 
 
 # --------------------------------------------------------------------------- HTTP 客户端
-_ssl_ctx = ssl.create_default_context()
-_ssl_ctx.check_hostname = False
-_ssl_ctx.verify_mode = ssl.CERT_NONE
+def _insecure_ssl_context() -> ssl.SSLContext:
+    """每次请求新建的不校验证书上下文（资产探测需要访问自签/过期证书站点）。"""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
 
 
 def http_fetch(url: str, timeout: float = 6.0, method: str = "GET", headers: dict | None = None,
@@ -240,16 +272,22 @@ def http_fetch(url: str, timeout: float = 6.0, method: str = "GET", headers: dic
     t0 = time.time()
     try:
         opener = urllib.request.build_opener(
-            urllib.request.HTTPSHandler(context=_ssl_ctx),
+            urllib.request.HTTPSHandler(context=_insecure_ssl_context()),
             _NoRedirect() if not follow else urllib.request.HTTPRedirectHandler(),
         )
         with opener.open(req, timeout=timeout) as r:
             raw = r.read(body_limit + 1)
+            ip = ""
+            try:
+                sock = getattr(getattr(getattr(r, "fp", None), "raw", None), "_sock", None)
+                if sock is not None:
+                    ip = sock.getpeername()[0] or ""
+            except Exception:
+                ip = ""
             out.update(ok=True, status=r.status, url=r.geturl(),
                        headers={k.lower(): v for k, v in r.headers.items()},
                        body=raw[:body_limit].decode("utf-8", "replace"),
-                       length=len(raw), ip=(getattr(r, "fp", None) and getattr(r.fp.raw, "_sock", None)
-                                              and r.fp.raw._sock.getpeername()[0]) or "")
+                       length=len(raw), ip=ip)
     except urllib.error.HTTPError as e:
         try:
             raw = e.read(body_limit + 1)
@@ -277,7 +315,7 @@ def http_bytes(url: str, timeout: float = 4.0, limit: int = 262144) -> dict:
     out = {"ok": False, "status": 0, "body": b"", "content_type": ""}
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*", "Connection": "close"})
     try:
-        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_ssl_ctx))
+        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=_insecure_ssl_context()))
         with opener.open(req, timeout=timeout) as r:
             out["status"] = r.status
             out["content_type"] = (r.headers.get("Content-Type") or "").lower()
@@ -296,8 +334,32 @@ def probe_urls(urls: list, workers: int = 20, timeout: float = 6.0, limiter=None
     return parallel(fn, urls, workers=workers, limiter=limiter)
 
 
+def _decode_der_cert(der: bytes) -> dict:
+    """把二进制 DER 证书解码成 getpeercert() 同结构字典（CERT_NONE 下必需）。"""
+    if not der:
+        return {}
+    path = ""
+    try:
+        pem = ssl.DER_cert_to_PEM_cert(der)
+        fd, path = tempfile.mkstemp(suffix=".pem")
+        with os.fdopen(fd, "w", encoding="ascii") as f:
+            f.write(pem)
+        decoder = getattr(getattr(ssl, "_ssl", None), "_test_decode_cert", None)
+        if not decoder:
+            return {}
+        return decoder(path) or {}
+    except Exception:
+        return {}
+    finally:
+        if path:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
 def tls_info(host: str, port: int = 443, timeout: float = 4.0) -> dict:
-    """证书与 TLS 版本信息。"""
+    """证书与 TLS 版本信息（CERT_NONE 下用 DER 自行解码证书）。"""
     info = {"host": host, "port": port, "tls_version": "", "cert_subject": "", "cert_issuer": "",
             "not_after": "", "days_left": None, "self_signed": False, "error": ""}
     try:
@@ -308,9 +370,13 @@ def tls_info(host: str, port: int = 443, timeout: float = 4.0) -> dict:
             with ctx.wrap_socket(s, server_hostname=host) as ss:
                 info["tls_version"] = ss.version()
                 cert = ss.getpeercert()
+                if not cert:
+                    cert = _decode_der_cert(ss.getpeercert(binary_form=True))
                 if cert:
-                    sub = dict(x[0] for x in cert.get("subject", ())) if cert.get("subject") else {}
-                    iss = dict(x[0] for x in cert.get("issuer", ())) if cert.get("issuer") else {}
+                    sub_tuples = cert.get("subject", ())
+                    iss_tuples = cert.get("issuer", ())
+                    sub = dict(x[0] for x in sub_tuples) if sub_tuples else {}
+                    iss = dict(x[0] for x in iss_tuples) if iss_tuples else {}
                     info["cert_subject"] = sub.get("commonName", "")
                     info["cert_issuer"] = iss.get("organizationName", iss.get("commonName", ""))
                     info["not_after"] = cert.get("notAfter", "")
@@ -319,7 +385,7 @@ def tls_info(host: str, port: int = 443, timeout: float = 4.0) -> dict:
                         info["days_left"] = (dt - datetime.now(timezone.utc)).days
                     except Exception:
                         pass
-                    info["self_signed"] = bool(info["cert_subject"] and info["cert_subject"] == info["cert_issuer"])
+                    info["self_signed"] = bool(sub_tuples and iss_tuples and sub_tuples == iss_tuples)
     except Exception as e:
         info["error"] = str(e)[:160]
     return info
@@ -373,8 +439,10 @@ def parse_ports(spec: str) -> list:
         part = part.strip()
         if "-" in part:
             try:
-                a, b = part.split("-", 1)
-                out.extend(range(int(a), min(int(b), int(a) + 500) + 1))
+                a_s, b_s = part.split("-", 1)
+                a, b = max(1, int(a_s)), min(65535, int(b_s))
+                if a <= b:
+                    out.extend(range(a, b + 1))
             except Exception:
                 pass
         elif part.isdigit():

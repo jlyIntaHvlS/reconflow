@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
-from common import emit, load_data, log, progress, record, run_tool, save_data, stage_args, stat, tool
+from common import action, emit, load_data, log, progress, record, run_tool, save_data, stage_args, stat, tool
 from vuln_rules import evaluate, summarize
 
 a = stage_args()
@@ -45,13 +45,14 @@ if not ctx["alive"]:
         log("warn", "上游存活结果为空，已对根域补充基础检测")
 vulns = evaluate(ctx)
 log("ok", f"内置规则引擎产出 {len(vulns)} 条风险项")
+action("漏洞规则引擎", "内置规则", "done", f"{len(vulns)} 条风险项")
 progress("vulns", 50, "特征规则匹配完成")
 
 # ---------------------------------------------------------------- nuclei 模板增强
 nuclei_hits = 0
-if cfg["nuclei"] and tool("nuclei") and alive:
+if cfg["nuclei"] and tool("nuclei") and ctx["alive"]:
     log("info", "调用 nuclei 模板库（限定 critical/high/medium，排除危险标签）")
-    urls = sorted({r["url"] for r in alive})[:60]
+    urls = sorted({r["url"] for r in ctx["alive"]})[:60]
     (Path(work) / "nuclei_targets.txt").write_text("\n".join(urls) + "\n", encoding="utf-8")
     out_file = str(Path(work) / "nuclei.jsonl")
     cmd = ["nuclei", "-l", str(Path(work) / "nuclei_targets.txt"), "-severity", "critical,high,medium",
@@ -88,8 +89,10 @@ if cfg["nuclei"] and tool("nuclei") and alive:
     except Exception as e:
         log("warn", f"nuclei 结果解析失败：{str(e)[:100]}")
     log("ok", f"nuclei 命中 {nuclei_hits} 条")
+    action("模板化漏洞检测", "nuclei", "done", f"命中 {nuclei_hits} 条")
 elif cfg["nuclei"]:
     log("info", "nuclei 未安装，使用内置规则引擎完成全量检测")
+    action("模板化漏洞检测", "nuclei", "skipped", "工具未安装")
 progress("vulns", 80, "风险分级与去重")
 
 # ---------------------------------------------------------------- 归一化
