@@ -488,7 +488,14 @@ def stage_args():
     a = ap.parse_args()
     if a.profile == "hw":  # 旧档位名兼容
         a.profile = "standard"
-    a.cfg = PROFILES[a.profile]
+    a.cfg = dict(PROFILES[a.profile])  # copy: stages may flip switches from feature settings
+    try:
+        import json as _json
+        af = _json.loads(os.environ.get("RECONFLOW_FEATURES") or "{}")
+    except Exception:
+        af = {}
+    a.features = af
+    a.feat = lambda name: bool(int(af.get(name, 1)))
     a.limiter = RateLimiter(a.cfg["rps"])
     Path(a.work).mkdir(parents=True, exist_ok=True)
     return a

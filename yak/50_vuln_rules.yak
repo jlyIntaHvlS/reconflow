@@ -71,7 +71,7 @@ for i = 0; i < len(rules); i++ {
     recev("vuln", {"rule": "YAK-PATH-" + str.ToUpper(str.ReplaceAll(r[0], "/", "-")),
                    "title": title, "severity": sev, "category": r[3], "asset": target,
                    "url": u, "description": "检测到 " + r[0] + " 暴露", "evidence": evidence,
-                   "remediation": fix, "confidence": "确认", "cwe": cwe,
+                   "remediation": fix, "remediation_en": r[7], "confidence": "确认", "cwe": cwe,
                    "owasp": "A05 安全配置错误", "cve": "", "cvss": 7.8, "source": "Yak/risk.NewRisk"})
     // Yakit 原生风险对象（GUI 里直接进风险与报告）
     risk.NewRisk(u,

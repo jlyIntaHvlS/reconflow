@@ -244,6 +244,21 @@
             <button class="btn-ghost danger" id="aiClearBtn" data-i18n="settings.clear">Clear key</button>
           </div>
         </section>
+        <section class="section features-section">
+          <h2 class="block-title" data-i18n="features.title">Scan features</h2>
+          <div class="feat-grid" id="featGrid">
+            <label class="auth-check"><input type="checkbox" data-feat="sub_passive"><span data-i18n="feat.sub_passive">Passive subdomain intel</span></label>
+            <label class="auth-check"><input type="checkbox" data-feat="sub_brute"><span data-i18n="feat.sub_brute">DNS dictionary brute force</span></label>
+            <label class="auth-check"><input type="checkbox" data-feat="ports"><span data-i18n="feat.ports">Port scanning</span></label>
+            <label class="auth-check"><input type="checkbox" data-feat="paths"><span data-i18n="feat.paths">Sensitive path probing</span></label>
+            <label class="auth-check"><input type="checkbox" data-feat="vulns"><span data-i18n="feat.vulns">Built-in rule engine</span></label>
+            <label class="auth-check"><input type="checkbox" data-feat="nuclei"><span data-i18n="feat.nuclei">Nuclei templates</span></label>
+            <label class="auth-check"><input type="checkbox" data-feat="yakit"><span data-i18n="feat.yakit">Yakit enhancement</span></label>
+          </div>
+          <div class="settings-actions">
+            <button class="btn-primary small" id="featSaveBtn" data-i18n="settings.save">Save</button>
+          </div>
+        </section>
       </main>
     </div>
   </div>

@@ -177,7 +177,12 @@ class ScanManager:
         collected = {}
         start = time.time()
         try:
-            env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+            try:
+                import db as _db
+                _feats = json.dumps(_db.get_features())
+            except Exception:
+                _feats = "{}"
+            env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", RECONFLOW_FEATURES=_feats)
             p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                  encoding="utf-8", errors="replace", cwd=str(ROOT), bufsize=1, env=env)
         except Exception as e:

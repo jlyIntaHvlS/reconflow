@@ -5,7 +5,7 @@
 The web UI is the single entry point: every scan action is triggered in sequence by the backend as an independent Python stage script; the UI only creates projects, shows live progress and results, and exports reports.
 Everything is pure Python (zero third-party dependencies): external tools enhance coverage when available, and the built-in engine takes over when they are missing.
 
-*中文文档： [README.zh-CN.md](README.zh-CN.md) · UI 支持 English / 中文切换，默认 English。*
+*Chinese docs: [README.zh-CN.md](README.zh-CN.md) · UI switches between English / 中文, English by default.*
 
 ---
 
@@ -24,7 +24,7 @@ Every launcher only needs Python 3.9+: it starts `app/server.py 8848` in the bac
 1. In the sidebar enter a **project name** and **target domain**, pick a profile, tick **authorization confirmation**, then click **Start scan**.
 2. The main area shows the 8-stage pipeline, live scan logs, asset and risk statistics. When done, open the HTML report or download Markdown / JSON on the **Report** tab.
 3. Click any stage card or stat card to jump to its filtered list; every finding row shows its solution inline.
-4. Open **Settings** to connect an AI provider (OpenAI, DeepSeek, Qwen/DashScope, Zhipu, Moonshot, OpenRouter, Ollama or any OpenAI-compatible endpoint). On the **Company assets** page, enable **Periodic AI inspection** (6h / 12h / 24h / 72h / weekly) and confirm — the model writes a short inspection report from each company's inventory, scan delta and findings. Projects in the sidebar can be deleted with the × button.
+4. Open **Settings** to connect an AI provider (OpenAI, DeepSeek, Qwen/DashScope, Zhipu, Moonshot, OpenRouter, Ollama or any OpenAI-compatible endpoint) and to switch individual scan features on/off (passive intel, DNS brute force, port scan, path probing, rule engine, nuclei, Yakit). On the **Company assets** page, enable **Periodic AI inspection** (6h / 12h / 24h / 72h / weekly) and confirm — the model writes a short inspection report from each company's inventory, scan delta and findings. Projects in the sidebar can be deleted with the × button; company-owned scans are kept out of the single-scan list.
 
 Manual start without any launcher: `python3 app/server.py 8848` (port can be changed; auto-increments if busy). The service listens on `127.0.0.1` only.
 
@@ -42,11 +42,11 @@ Rate, concurrency, timeouts and target caps are bounded per profile. A task can 
 
 ---
 
-## 2. Pipeline and check mapping
+## 2. Pipeline and check mapping (stage 0 = authorization gate, stages 1–8 = scan stages)
 
 | # | Stage | Main actions | Security check |
 | --- | --- | --- | --- |
-| 0 | Authorization & scope | Mandatory authorization tick, root-domain scope lock, reject private/loopback, toolchain self-check | Authorization & scope definition |
+| 0 | Authorization gate | Mandatory authorization tick, root-domain scope lock, reject private/loopback, toolchain self-check | Authorization & scope definition |
 | 1 | Subdomain enumeration | subfinder, CT logs, HackerTarget, RapidDNS, Anubis, DNS dictionary brute force, wildcard detection, smart ranking & resolution validation | Internet exposure mapping, shadow asset discovery |
 | 2 | DNS normalization | A/CNAME/NS/MX/TXT, AXFR probe, C-segment clustering, CDN detection | Asset inventory, attack-path prediction |
 | 3 | Liveness & fingerprint | httpx + built-in dual-protocol HTTP probe, title/status/headers, Wappalyzer-style fingerprint, Shodan-compatible favicon hash, TLS/certificate check | Web asset identification, fingerprint DB, transport security |
@@ -66,7 +66,7 @@ Rate, concurrency, timeouts and target caps are bounded per profile. A task can 
 - **Transport & certificates**: expired/expiring/self-signed certs, TLS 1.0/1.1, plaintext HTTP exposure
 - **DNS & resolution**: subdomain takeover hints (CNAME to cloud provider without A record), DNS wildcard, open AXFR
 
-Every finding carries: severity (Critical/High/Medium/Low/Info), category, asset & URL, rule ID, CVE/CWE/OWASP mapping, description, **evidence**, **remediation**, confidence (confirmed/suspected), CVSS reference.
+Every finding carries: severity (Critical/High/Medium/Low/Info), category, asset & URL, rule ID, CVE/CWE/OWASP mapping, description, **evidence**, **remediation** (English + Chinese), confidence (confirmed/suspected), CVSS reference.
 
 ---
 
@@ -121,7 +121,7 @@ Run them either in the Yakit client (create a "Yak native module" plugin, paste 
 yak yak/reconflow_scan.yak --target example.com --profile standard
 ```
 
-When the `yak` engine is installed, stage 7 calls `yak/50_vuln_rules.yak` through `stages/08_yakit.py` and bridges its NDJSON events into the platform, merging findings into `vulns.json` / `summary.json` so the UI and all three report formats stay consistent. Without the engine the stage is skipped without affecting the rest of the checklist.
+When the `yak` engine is installed, the Yakit stage (stage 7) calls `yak/50_vuln_rules.yak` through `stages/08_yakit.py` and bridges its NDJSON events into the platform, merging findings into `vulns.json` / `summary.json` so the UI and all three report formats stay consistent. Without the engine the stage is skipped without affecting the rest of the checklist.
 
 ---
 

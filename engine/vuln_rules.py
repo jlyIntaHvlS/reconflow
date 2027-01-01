@@ -12,6 +12,7 @@ import re
 from urllib.parse import urlparse
 
 from fingerprint import version_hits
+from fix_en import fix_en
 
 SEV_ORDER = {"严重": 4, "高危": 3, "中危": 2, "低危": 1, "信息": 0}
 SEV_CVSS = {"严重": 9.5, "高危": 7.8, "中危": 5.5, "低危": 3.1, "信息": 0.0}
@@ -26,6 +27,7 @@ def vuln(rule, title, severity, category, asset, url, description, evidence,
         "rule": rule, "title": title, "severity": severity, "category": category,
         "asset": asset, "url": url, "description": description,
         "evidence": str(evidence)[:1200], "remediation": remediation,
+        "remediation_en": fix_en(remediation),
         "confidence": confidence, "cwe": cwe, "owasp": owasp, "cve": cve,
         "cvss": SEV_CVSS.get(severity, 0.0), "source": source,
     }

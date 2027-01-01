@@ -18,6 +18,15 @@ from vuln_rules import evaluate, summarize
 
 a = stage_args()
 root, cfg, work = a.target, a.cfg, a.work
+if not a.feat("nuclei"):
+    cfg["nuclei"] = False
+if not a.feat("vulns"):
+    log("info", "[漏洞检测] 已在设置中关闭，跳过")
+    action("漏洞规则引擎", "内置规则", "skipped", "设置中已关闭")
+    save_data(work, "vulns.json", [])
+    stat("vulns", 0, "vulns")
+    progress("vulns", 100, "skipped")
+    raise SystemExit(0)
 log("info", "[漏洞检测] 启动内置规则引擎")
 progress("vulns", 5, "装载检测上下文")
 
@@ -80,6 +89,8 @@ if cfg["nuclei"] and tool("nuclei") and ctx["alive"]:
                 "description": info.get("description", "") or "nuclei 模板命中，详见模板说明与响应证据。",
                 "evidence": f"模板: {j.get('template-id','')} | matched-at: {j.get('matched-at','')} | {str(j.get('matcher-name',''))}",
                 "remediation": (cls.get("cwe-id", "") and "参考 CWE 修复建议；") + "按官方公告升级组件或修正配置，并复测验证。",
+                "remediation_en": (("See the CWE guidance; " if cls.get("cwe-id", "") else "") +
+                                   "upgrade the component or fix the configuration per the vendor advisory, then re-test."),
                 "confidence": "确认", "cwe": ",".join(cls.get("cwe-id", []) or []) if isinstance(cls.get("cwe-id"), list) else str(cls.get("cwe-id", "")),
                 "owasp": "A06 自带缺陷和过时的组件", "cve": cve,
                 "cvss": float(cls.get("cvss-score") or 0) or {"严重": 9.5, "高危": 7.8, "中危": 5.5}.get(sev_map.get(sev, ""), 0),

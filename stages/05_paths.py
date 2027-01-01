@@ -18,6 +18,13 @@ import common
 
 a = stage_args()
 root, cfg, work = a.target, a.cfg, a.work
+if not a.feat("paths"):
+    log("info", "[敏感路径] 已在设置中关闭，跳过")
+    action("路径探测", "内置探测", "skipped", "设置中已关闭")
+    save_data(work, "paths.json", [])
+    stat("paths", 0, "paths")
+    progress("paths", 100, "skipped")
+    raise SystemExit(0)
 alive = load_data(work, "alive.json", [])
 ports = load_data(work, "ports.json", [])
 log("info", "[敏感路径] 启动")

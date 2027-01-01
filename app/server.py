@@ -136,8 +136,8 @@ class Handler(BaseHTTPRequestHandler):
             })
         if path == "/api/settings":
             cfg = ai.public_config()
-            cfg.pop("providers", None)
-            return self._json({"ai": cfg, "providers": ai.public_config()["providers"]})
+            providers = cfg.pop("providers", [])
+            return self._json({"ai": cfg, "providers": providers, "features": db.get_features()})
         if path == "/api/companies":
             return self._json({"companies": company.list_companies()})
         if path.startswith("/api/companies/"):
@@ -235,11 +235,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(res, 201)
         if path == "/api/settings":
             try:
-                cfg = ai.save_config(b.get("provider", ""), b.get("base_url", ""), b.get("model", ""),
-                                     b.get("api_key"))
+                if "features" in b and b.get("features") is not None:
+                    db.set_features(b.get("features") or {})
+                if b.get("provider"):
+                    cfg = ai.save_config(b.get("provider", ""), b.get("base_url", ""), b.get("model", ""),
+                                         b.get("api_key"))
+                else:
+                    cfg = ai.public_config()
             except Exception as e:
                 return self._err(str(e), 400)
-            return self._json({"ai": cfg, "ok": True})
+            return self._json({"ai": cfg, "features": db.get_features(), "ok": True})
         if path == "/api/settings/test":
             try:
                 return self._json({"ok": True, "reply": ai.test_connection()})
@@ -384,6 +389,7 @@ def find_port(start=8848):
 
 def main():
     db.init()
+    db.recover_orphans()
     company.start_scheduler()
     port = find_port(int(sys.argv[1]) if len(sys.argv) > 1 else 8848)
     url = f"http://127.0.0.1:{port}/"

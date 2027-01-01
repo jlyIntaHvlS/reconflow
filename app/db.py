@@ -112,6 +112,9 @@ def init():
             c.execute("ALTER TABLE projects ADD COLUMN company_id INTEGER DEFAULT 0")
         c.execute("UPDATE projects SET profile='standard' WHERE profile='hw'")
         c.execute("UPDATE tasks SET profile='standard' WHERE profile='hw'")
+        vcols = [r["name"] for r in c.execute("PRAGMA table_info(vulns)")]
+        if "remediation_en" not in vcols:
+            c.execute("ALTER TABLE vulns ADD COLUMN remediation_en TEXT DEFAULT ''")
         ccols = [r["name"] for r in c.execute("PRAGMA table_info(companies)")]
         for col, ddl in (("ai_enabled", "INTEGER DEFAULT 0"), ("ai_interval_hours", "INTEGER DEFAULT 0"),
                          ("ai_last_run", "TEXT DEFAULT ''")):
@@ -127,11 +130,12 @@ def create_project(name, domain, description="", profile="standard", authorized=
         return cur.lastrowid
 
 
-def get_projects():
+def get_projects(include_company=False):
     with conn() as c:
-        rows = c.execute("""SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id=p.id) AS task_count,
+        where = "" if include_company else " WHERE p.company_id=0"
+        rows = c.execute(f"""SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id=p.id) AS task_count,
                             (SELECT MAX(t.id) FROM tasks t WHERE t.project_id=p.id) AS last_task
-                            FROM projects p ORDER BY p.id DESC""").fetchall()
+                            FROM projects p{where} ORDER BY p.id DESC""").fetchall()
         return [dict(r) for r in rows]
 
 
@@ -157,7 +161,7 @@ def get_task(tid):
         return dict(r) if r else None
 
 
-def get_tasks(project_id=None, limit=30):
+def get_tasks(project_id=None, limit=30, include_company=False):
     with conn() as c:
         q = """SELECT t.*, p.name AS project, p.domain AS domain FROM tasks t
                JOIN projects p ON p.id=t.project_id"""
@@ -165,6 +169,8 @@ def get_tasks(project_id=None, limit=30):
         if project_id:
             q += " WHERE t.project_id=?"
             args.append(project_id)
+        elif not include_company:
+            q += " WHERE p.company_id=0"
         q += " ORDER BY t.id DESC LIMIT ?"
         args.append(limit)
         return [dict(r) for r in c.execute(q, args).fetchall()]
@@ -270,17 +276,19 @@ def add_vuln(tid, v):
         cvss = 0.0
     with _lock, conn() as c:
         c.execute("""INSERT INTO vulns(task_id,rule,title,severity,category,asset,url,description,
-                     evidence,remediation,confidence,cwe,owasp,cve,cvss,source,ts)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                     evidence,remediation,remediation_en,confidence,cwe,owasp,cve,cvss,source,ts)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                      ON CONFLICT(task_id,rule,asset,url) DO UPDATE SET
                        title=excluded.title,severity=excluded.severity,category=excluded.category,
                        description=excluded.description,evidence=excluded.evidence,
-                       remediation=excluded.remediation,confidence=excluded.confidence,
+                       remediation=excluded.remediation,remediation_en=excluded.remediation_en,
+                       confidence=excluded.confidence,
                        cwe=excluded.cwe,owasp=excluded.owasp,cve=excluded.cve,cvss=excluded.cvss,
                        source=excluded.source,ts=excluded.ts""",
                   (tid, v.get("rule", ""), v.get("title", ""), v.get("severity", "信息"),
                    v.get("category", ""), v.get("asset", ""), v.get("url", ""),
                    v.get("description", ""), (v.get("evidence") or "")[:1200], v.get("remediation", ""),
+                   v.get("remediation_en", ""),
                    v.get("confidence", "疑似"), v.get("cwe", ""), v.get("owasp", ""), v.get("cve", ""),
                    cvss, v.get("source", ""), now()))
 
@@ -412,3 +420,34 @@ def set_setting(key, value):
     with _lock, conn() as c:
         c.execute("INSERT INTO settings(key,value) VALUES(?,?) "
                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(value)))
+
+
+FEATURE_DEFAULTS = {"sub_passive": 1, "sub_brute": 1, "ports": 1, "paths": 1,
+                    "vulns": 1, "nuclei": 1, "yakit": 1}
+
+
+def get_features():
+    """Feature switches for the scan pipeline (default: everything on)."""
+    try:
+        raw = json.loads(get_setting("features", "{}") or "{}")
+    except Exception:
+        raw = {}
+    return {k: int(bool(raw.get(k, v))) for k, v in FEATURE_DEFAULTS.items()}
+
+
+def set_features(feats):
+    merged = get_features()
+    for k in FEATURE_DEFAULTS:
+        if k in (feats or {}):
+            merged[k] = 1 if feats.get(k) else 0
+    set_setting("features", json.dumps(merged))
+    return merged
+
+
+def recover_orphans():
+    """Tasks left queued/running by a previous server process can never finish — close them."""
+    with _lock, conn() as c:
+        c.execute("UPDATE tasks SET status='failed', error='server restarted — task interrupted', finished_at=? "
+                  "WHERE status IN ('queued','running')", (now(),))
+        c.execute("UPDATE stage_runs SET status='failed', finished_at=? WHERE status='running'", (now(),))
+        c.execute("UPDATE company_scans SET status='cancelled', finished_at=? WHERE status='running'", (now(),))

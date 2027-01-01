@@ -94,18 +94,27 @@ def chat(messages, timeout=90, max_tokens=1200, temperature=0.2):
     except Exception as e:
         raise RuntimeError(f"AI request failed: {e}")
     try:
-        return str(j["choices"][0]["message"]["content"]).strip()
+        msg = j["choices"][0]["message"]
     except Exception:
         raise RuntimeError("AI response malformed")
+    text = str(msg.get("content") or "").strip()
+    if not text:
+        # reasoning models (e.g. deepseek-flash / deepseek-reasoner) may spend the whole
+        # token budget on reasoning_content and return an empty content field
+        text = str(msg.get("reasoning_content") or "").strip()
+    return text
 
 
 def test_connection():
-    out = chat([{"role": "user", "content": "Reply with OK"}], timeout=40, max_tokens=10)
-    return (out or "")[:120]
+    out = chat([{"role": "user", "content": "Reply with OK"}], timeout=60, max_tokens=300)
+    return (out or "")[:160]
 
 
 # ---------------------------------------------------------------- company report
-def _company_context(cid):
+SEV_EN = {"严重": "Critical", "高危": "High", "中危": "Medium", "低危": "Low", "信息": "Info"}
+
+
+def _company_context(cid, lang="en"):
     import company
     d = company.detail(cid)
     if not d:
@@ -123,6 +132,7 @@ def _company_context(cid):
                 vulns += db.get_vulns(tid)
             except Exception:
                 pass
+    en = (lang or "en").lower().startswith("en")
     lines = [f"Company: {co.get('name','')}",
              "Domains: " + ", ".join(d.get("domains") or []),
              "Assets: " + ", ".join(f"{k}={v}" for k, v in kinds.items()),
@@ -132,22 +142,35 @@ def _company_context(cid):
     sev_order = {"严重": 0, "高危": 1, "中危": 2, "低危": 3, "信息": 4}
     vulns.sort(key=lambda v: sev_order.get(v.get("severity"), 9))
     for v in vulns[:30]:
-        lines.append(f"- [{v.get('severity')}] {v.get('title')} | {v.get('asset')} | fix: {str(v.get('remediation') or '')[:120]}")
+        sev = SEV_EN.get(v.get("severity"), v.get("severity")) if en else v.get("severity")
+        title = v.get("title")
+        fix = (v.get("remediation_en") or v.get("remediation") or "") if en else (v.get("remediation") or v.get("remediation_en") or "")
+        if en:
+            fix = (v.get("remediation_en") or fix)
+        lines.append(f"- [{sev}] {title} | {v.get('asset')} | fix: {str(fix)[:160]}")
     return "\n".join(lines)[:6000]
 
 
 def run_company_report(cid, trigger="manual", lang="en"):
     """Ask the configured model for a short inspection report and store it."""
-    ctx = _company_context(cid)
+    ctx = _company_context(cid, lang)
     cfg = get_config()
-    language = "English" if (lang or "en").lower().startswith("en") else "Simplified Chinese"
+    en = (lang or "en").lower().startswith("en")
+    language = "English" if en else "Simplified Chinese"
+    if en:
+        heads = "## Summary, ## Notable changes, ## High-risk findings & advice, ## Next steps"
+        title_rule = "Start with a single line title: '# Exposure inspection report — <company name>'."
+    else:
+        heads = "## 摘要, ## 值得关注的变化, ## 高风险发现与建议, ## 下一步"
+        title_rule = "第一行写标题：'# 暴露面巡检报告 — <公司名>'。"
     system = ("You are the security analyst inside ReconFlow, an external exposure assessment platform. "
-              "Given a company's asset inventory, the latest scan delta and findings, write a concise inspection report "
-              "in Markdown with exactly these sections: Summary, Notable changes, High-risk findings & advice, Next steps. "
-              f"Write the report in {language}. "
+              "Given a company's asset inventory, the latest scan delta and findings, write a concise inspection report in Markdown. "
+              f"Write the WHOLE report in {language} (same language for headings, prose and remediation). "
+              f"Use exactly these headings in order: {heads}. {title_rule} "
+              "Keep it under 450 words; prioritise the findings that matter and give concrete next steps. "
               "Do not invent assets, numbers or CVEs that are not in the data.")
     content = chat([{"role": "system", "content": system},
-                    {"role": "user", "content": ctx}], timeout=120, max_tokens=1400)
+                    {"role": "user", "content": ctx}], timeout=180, max_tokens=4096)
     with db._lock, db.conn() as c:
         c.execute("INSERT INTO ai_reports(company_id,created_at,provider,model,trigger,content) VALUES(?,?,?,?,?,?)",
                   (int(cid), db.now(), cfg["provider"], cfg["model"], trigger, content))

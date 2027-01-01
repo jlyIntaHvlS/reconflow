@@ -58,6 +58,9 @@
       'cat.互联网暴露面': 'Internet exposure', 'cat.未授权访问': 'Unauthorized access', 'cat.敏感信息泄露': 'Information disclosure',
       'cat.安全配置缺陷': 'Misconfiguration', 'cat.已知高危漏洞': 'Vulnerable components', 'cat.弱口令/管理入口': 'Admin entry',
       'cat.传输与证书': 'Transport & TLS', 'cat.域名与解析': 'DNS', 'cat.子域接管': 'Subdomain takeover',
+      'features.title': 'Scan features', 'feat.sub_passive': 'Passive subdomain intel', 'feat.sub_brute': 'DNS dictionary brute force',
+      'feat.ports': 'Port scanning', 'feat.paths': 'Sensitive path probing', 'feat.vulns': 'Built-in rule engine',
+      'feat.nuclei': 'Nuclei templates', 'feat.yakit': 'Yakit enhancement', 'feat.saved': 'Feature switches saved',
       'settings.title': 'AI settings', 'settings.sub': 'Connect a model provider to run AI inspection on company assets.',
       'settings.provider': 'Provider', 'settings.base': 'Base URL', 'settings.model': 'Model', 'settings.key': 'API key',
       'settings.save': 'Save', 'settings.test': 'Test connection', 'settings.clear': 'Clear key',
@@ -131,6 +134,9 @@
       'cat.互联网暴露面': '互联网暴露面', 'cat.未授权访问': '未授权访问', 'cat.敏感信息泄露': '敏感信息泄露',
       'cat.安全配置缺陷': '安全配置缺陷', 'cat.已知高危漏洞': '已知高危漏洞', 'cat.弱口令/管理入口': '弱口令/管理入口',
       'cat.传输与证书': '传输与证书', 'cat.域名与解析': '域名与解析', 'cat.子域接管': '子域接管',
+      'features.title': '扫描功能', 'feat.sub_passive': '被动子域名情报', 'feat.sub_brute': 'DNS 字典爆破',
+      'feat.ports': '端口扫描', 'feat.paths': '敏感路径探测', 'feat.vulns': '内置漏洞规则引擎',
+      'feat.nuclei': 'nuclei 模板检测', 'feat.yakit': 'Yakit 原生增强', 'feat.saved': '功能开关已保存',
       'settings.title': 'AI 设置', 'settings.sub': '配置模型服务后，可在公司资产页启用 AI 巡检。',
       'settings.provider': '服务商', 'settings.base': '接口地址 Base URL', 'settings.model': '模型', 'settings.key': 'API Key',
       'settings.save': '保存', 'settings.test': '测试连接', 'settings.clear': '清除 Key',
@@ -198,6 +204,8 @@
   const SEV = ['严重', '高危', '中危', '低危', '信息'];
   const SEVC = {'严重': '#e5484d', '高危': '#f76b15', '中危': '#e0aa20', '低危': '#3e9ddd', '信息': '#6b7893'};
   const SEVN = (s) => t('sev.' + s) || s;
+  // remediation text: English first in the international UI, Chinese fallback
+  const fixText = (v) => LANG === 'en' ? (v.remediation_en || v.remediation || '') : (v.remediation || v.remediation_en || '');
 
   const PORT_RISK = {
     en: {21: 'FTP cleartext', 22: 'SSH exposed', 23: 'Telnet cleartext', 445: 'SMB exposed', 1433: 'MSSQL', 1521: 'Oracle',
@@ -333,6 +341,7 @@
       const pr = (S.providers || []).find(x => x.id === $('aiProvider').value);
       if (pr) { $('aiBase').value = pr.base_url || ''; $('aiModel').value = pr.model || ''; }
     };
+    $('featSaveBtn').onclick = saveFeatures;
     $('aiSaveBtn').onclick = saveSettings;
     $('aiTestBtn').onclick = testAI;
     $('aiClearBtn').onclick = async () => {
@@ -583,7 +592,7 @@
       <span class="f-sev" style="background:${SEVC[v.severity]}">${esc(SEVN(v.severity))}</span>
       <div class="f-body"><div class="f-title">${esc(v.title)}</div>
       <div class="f-asset">${esc(v.asset)} ${esc(v.url)}</div>
-      <div class="f-fix">${esc(t('vuln.fix'))}: ${esc(v.remediation || '')}</div></div></div>`).join('')
+      <div class="f-fix">${esc(t('vuln.fix'))}: ${esc(fixText(v))}</div></div></div>`).join('')
       : `<div class="empty-mini">${esc(t('box.findings.empty'))}</div>`;
   }
 
@@ -624,7 +633,7 @@
       <td><span class="sev sev-${esc(v.severity)}">${esc(SEVN(v.severity))}</span></td>
       <td><b>${esc(v.title)}</b><div class="t-sub">${esc(v.rule)} ${esc(v.cve || '')}</div></td>
       <td class="t-mono">${esc(v.asset)}<div class="t-sub">${esc(v.url)}</div></td>
-      <td class="sol">${esc(v.remediation || '')}</td></tr>`).join('')
+      <td class="sol">${esc(fixText(v))}</td></tr>`).join('')
       || `<tr><td colspan="4" class="t-sub" style="padding:22px;text-align:center">${esc(t('table.novuln'))}</td></tr>`;
     $('vulnTable').tBodies[0].onclick = e => {
       const tr = e.target.closest('tr[data-id]'); if (!tr) return;
@@ -640,7 +649,7 @@
         </div>
         <div class="vd-block"><label>${esc(t('vuln.desc'))}</label><div>${esc(v.description)}</div></div>
         <div class="vd-block"><label>${esc(t('vuln.evidence'))}</label><div class="t-mono">${esc(v.evidence)}</div></div>
-        <div class="vd-block"><label>${esc(t('vuln.fix'))}</label><div class="vd-fix">${esc(v.remediation)}</div></div>
+        <div class="vd-block"><label>${esc(t('vuln.fix'))}</label><div class="vd-fix">${esc(fixText(v))}</div></div>
         <div class="vd-block"><label>${esc(t('vuln.source'))}</label><div>${esc(v.source)}</div></div>`;
       d.querySelector('.vd-close').onclick = () => d.classList.add('hidden');
     };
@@ -896,7 +905,7 @@
   /* ------------------------------ AI settings ------------------------------ */
   async function loadSettings() {
     const j = await api('/api/settings');
-    S.ai = j.ai || null; S.providers = j.providers || [];
+    S.ai = j.ai || null; S.providers = j.providers || []; S.features = j.features || {};
     renderSettings();
     if (S.coDetail) { S.coSig = ''; renderCoDetail(true); }
   }
@@ -909,9 +918,21 @@
     $('aiModel').value = (S.ai && S.ai.model) || '';
     $('aiKey').value = '';
     $('aiKey').placeholder = (S.ai && S.ai.has_key) ? '•••••••• (saved)' : 'sk-…';
+    const feats = (S.features || {});
+    document.querySelectorAll('#featGrid input[data-feat]').forEach(cb => { cb.checked = feats[cb.dataset.feat] !== 0; });
     $('aiStatus').textContent = (S.ai && S.ai.configured)
       ? t('settings.statusOn') + S.ai.provider + ' · ' + S.ai.model
       : t('settings.statusOff');
+  }
+
+  async function saveFeatures() {
+    try {
+      const features = {};
+      document.querySelectorAll('#featGrid input[data-feat]').forEach(cb => { features[cb.dataset.feat] = cb.checked ? 1 : 0; });
+      await api('/api/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({features})});
+      toast(t('feat.saved'));
+      await loadSettings();
+    } catch (e) { toast(e.message, true); }
   }
 
   async function saveSettings() {

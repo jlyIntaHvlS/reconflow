@@ -16,6 +16,13 @@ import common
 
 a = stage_args()
 root, cfg, work = a.target, a.cfg, a.work
+if not a.feat("ports"):
+    log("info", "[端口扫描] 已在设置中关闭，跳过")
+    action("端口扫描", "内置探测", "skipped", "设置中已关闭")
+    save_data(work, "ports.json", [])
+    stat("ports", 0, "ports")
+    progress("ports", 100, "skipped")
+    raise SystemExit(0)
 hosts = load_data(work, "hosts.json", [])
 alive = load_data(work, "alive.json", [])
 ports_spec = cfg["ports"]

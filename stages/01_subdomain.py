@@ -20,6 +20,11 @@ import common
 
 a = stage_args()
 root, cfg, work = a.target, a.cfg, a.work
+# feature switches from Settings (unchecked in the UI -> disabled here)
+if not a.feat("sub_passive"):
+    cfg["sub_sources"] = False
+if not a.feat("sub_brute"):
+    cfg["bruteforce"] = False
 log("info", f"[子域枚举] 启动，目标 {root}，档位 {cfg['label']}")
 progress("subdomain", 3, "初始化侦察源")
 

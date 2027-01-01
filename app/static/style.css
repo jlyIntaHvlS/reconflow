@@ -290,3 +290,6 @@ select.input{height:34px;padding:0 6px}
 .pi-name-right{display:flex;align-items:center;gap:4px}
 .pi-del{margin-left:6px;border:none;background:none;color:var(--muted);font-size:13px;line-height:1;cursor:pointer;padding:0 2px}
 .pi-del:hover{color:var(--red)}
+.features-section{margin-top:26px;padding-top:18px;border-top:1px solid var(--line)}
+.feat-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px}
+.feat-grid .auth-check{margin:4px 0}

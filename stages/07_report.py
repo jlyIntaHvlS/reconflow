@@ -138,6 +138,8 @@ for s in sev_zh:
         md.append(f"- **风险描述**：{v['description']}")
         md.append(f"- **证据**：`{v['evidence'][:400]}`")
         md.append(f"- **整改建议**：{v['remediation']}")
+        if v.get("remediation_en"):
+            md.append(f"- **Remediation (EN)**: {v['remediation_en']}")
         md.append("")
 md.append("## 四、整改优先级")
 md.append("")
@@ -179,7 +181,9 @@ for s in sev_zh:
                  f"<td><b>{esc(v['title'])}</b><div class='sub'>{esc(v['rule'])} · {esc(v['category'])} · {esc(v['confidence'])}</div></td>"
                  f"<td class='mono'>{esc(v['asset'])}<div class='sub'>{esc(v['url'])}</div></td>"
                  f"<td>{esc(v['description'])}<div class='evidence'>证据：{esc(v['evidence'][:220])}</div>"
-                 f"<div class='fix'>整改：{esc(v['remediation'])}</div></td></tr>")
+                 f"<div class='fix'>整改：{esc(v['remediation'])}</div>"
+                 + (f"<div class='fix'>Fix (EN): {esc(v['remediation_en'])}</div>" if v.get("remediation_en") else "")
+                 + "</td></tr>")
 
 sev_cards = "".join(
     f"<div class='card'><div class='num' style='color:{sev_color[s]}'>{sev.get(s,0)}</div><div class='lbl'>{s}</div></div>"

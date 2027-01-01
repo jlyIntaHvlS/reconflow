@@ -9,6 +9,8 @@ from __future__ import annotations
 import base64
 import re
 
+from fix_en import fix_en
+
 # (组件, 分类, 匹配位置, 正则, 版本捕获组序号或 None)
 FP = [
     ("nginx", "Web服务器", "server", r"nginx/?([\d.]+)?", 1),
@@ -230,6 +232,7 @@ def version_hits(fps: list) -> list:
             out.append({
                 "component": name, "version": ver, "cve": cve, "severity": sev,
                 "affected": affected, "description": desc, "remediation": fix,
+                "remediation_en": fix_en(fix),
                 "confirmed_by_version": hit,
             })
     return out

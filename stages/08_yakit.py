@@ -25,6 +25,12 @@ a = stage_args()
 root, cfg, work = a.target, a.cfg, a.work
 
 yak = tool("yak")
+if not a.feat("yakit"):
+    log("info", "Yakit 增强已在设置中关闭，跳过")
+    action("原生风险脚本", "Yak", "skipped", "设置中已关闭")
+    stat("yak_enhance", 0, "yakit")
+    progress("yakit", 100, "skipped")
+    raise SystemExit(0)
 if not yak:
     log("info", "Yakit 引擎未安装，跳过原生能力增强")
     action("原生风险脚本", "Yak", "skipped", "引擎未安装")
