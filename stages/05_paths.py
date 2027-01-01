@@ -99,7 +99,10 @@ else:
     log("info", "使用内置并发 HTTP 路径探测")
 
 # ---------------------------------------------------------------- 内置兜底
-if not results and not ffuf_done:
+# ffuf 不可用、执行失败或零命中时都回退内置并发探测，避免单个外部工具故障导致阶段空跑。
+if not results:
+    if ffuf_done:
+        log("warn", "ffuf 无有效命中，回退内置 HTTP 路径探测")
     jobs = [(b, p) for b in bases for p in paths]
     def job(bp):
         b, p = bp

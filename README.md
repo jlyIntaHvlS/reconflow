@@ -17,8 +17,6 @@ Everything is pure Python (zero third-party dependencies): external tools enhanc
 
 CLI equivalent: `python3 app/server.py 8848` (port can be changed; auto-increments if busy). The service listens on `127.0.0.1` only.
 
-> The repo also keeps the early lightweight console (`start.sh`, port 8899, drives the old bash pipeline). The platform above is the default and recommended entry point; they don't conflict.
-
 ### Profiles
 
 | Profile | Best for | Subdomains | Ports | Paths | Vulnerability checks |
@@ -38,7 +36,7 @@ Rate, concurrency, timeouts and target caps are bounded per profile. A task can 
 | 0 | Authorization & scope | Mandatory authorization tick, root-domain scope lock, reject private/loopback, toolchain self-check | Authorization & scope definition |
 | 1 | Subdomain enumeration | subfinder, CT logs, HackerTarget, RapidDNS, Anubis, DNS dictionary brute force, wildcard detection, smart ranking & resolution validation | Internet exposure mapping, shadow asset discovery |
 | 2 | DNS normalization | A/CNAME/NS/MX/TXT, AXFR probe, C-segment clustering, CDN detection | Asset inventory, attack-path prediction |
-| 3 | Liveness & fingerprint | httpx + built-in dual-protocol HTTP probe, title/status/headers, Wappalyzer-style fingerprint, TLS/certificate check | Web asset identification, fingerprint DB, transport security |
+| 3 | Liveness & fingerprint | httpx + built-in dual-protocol HTTP probe, title/status/headers, Wappalyzer-style fingerprint, Shodan-compatible favicon hash, TLS/certificate check | Web asset identification, fingerprint DB, transport security |
 | 4 | Ports & services | nmap/naabu preferred, built-in TCP connect + banner fallback, service mapping | Port scan, service identification, high-risk port reduction |
 | 5 | Sensitive paths | ffuf preferred, built-in concurrent probe + soft-404 filtering, 130+ curated paths | Sensitive info cleanup, unauthorized access, admin panel exposure |
 | 6 | Vulnerability checks | Built-in HW rule engine + optional nuclei (severity-limited; excludes dos/fuzz/bruteforce/headless) | Vuln scan, pentest, baseline checks, credential-entry review |
@@ -83,12 +81,11 @@ stages/     8 standalone stage scripts (all scan actions run here)
 yak/        6 runnable Yakit/Yaklang native scripts (.yak)
 docs/yakit/ Yakit official-documentation notes, syntax/API cheat sheets and integration guide
 wordlists/  subdomain, sensitive-path and general path dictionaries
-scripts/    legacy bash pipeline (kept as CLI fallback; the platform doesn't depend on it)
+tests/      stdlib unittest regression suite (`python3 -m unittest discover -s tests -v`)
+docs/       integration notes (see docs/YAK-INTEGRATION.md for Yakit / Yaklang mapping)
 data/       SQLite database (not committed)
 output/     per-task raw artifacts and reports (not committed)
 ```
-
-Legacy CLI still works: `./run.sh -d example.com`.
 
 ---
 
@@ -116,7 +113,8 @@ When the `yak` engine is installed, stage 7 calls `yak/50_vuln_rules.yak` throug
 
 ## 4. Security & compliance
 
-- **Only for targets you own or have written authorization for.** The UI requires the authorization tick and the server re-validates it; tasks refuse to start otherwise.
+- **Only for targets you own or have written authorization for.** The UI requires the authorization tick and the server re-validates it explicitly on every launch (missing `authorized: true` is rejected); tasks refuse to start otherwise.
+- Local API hardening: state-changing requests must be `application/json` with a same-host `Origin` if present (blocks cross-site form/CSRF requests), responses carry `nosniff` / `X-Frame-Options: SAMEORIGIN` / `Referrer-Policy: no-referrer`, and the server binds `127.0.0.1` only.
 - Scope lock: every target must be the root domain or its subdomains (and their resolved IPs); private/loopback/reserved addresses are rejected by default to prevent SSRF into internal networks or scope creep.
 - All actions are **harmless black-box probes**: no exploitation, no password brute force, no DoS, no destructive payloads; if nuclei is enabled, dangerous template tags are excluded.
 - Suspected findings must be verified manually by a security engineer; the report is not a guarantee of target security.

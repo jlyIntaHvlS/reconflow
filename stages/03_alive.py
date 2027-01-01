@@ -12,9 +12,9 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
-from common import (emit, http_fetch, load_data, log, parallel, progress, record,
+from common import (emit, http_bytes, http_fetch, load_data, log, parallel, progress, record,
                     run_tool, save_data, stage_args, stat, tls_info, tool)
-from fingerprint import detect
+from fingerprint import detect, favicon_hash
 import common
 
 a = stage_args()
@@ -131,6 +131,27 @@ if cfg["methods"] and alive:
     for r, res in parallel(opt, sample, workers=10, limiter=common.RateLimiter(15)):
         if isinstance(res, dict) and "_error" not in res:
             r["methods_allow"] = res["headers"].get("allow", "")
+
+# ---------------------------------------------------------------- favicon hash
+# Shodan 兼容 fmhash：同一套系统 / SaaS 常复用相同图标，可按 hash 归并资产。
+fav_targets = alive[:30]
+if fav_targets:
+    log("info", f"计算 {len(fav_targets)} 个站点的 favicon hash")
+    def fav_job(r):
+        return http_bytes(r["url"].rstrip("/") + "/favicon.ico", timeout=4)
+    for r, fav in parallel(fav_job, fav_targets, workers=10, limiter=common.RateLimiter(15)):
+        if not isinstance(fav, dict) or not fav.get("ok"):
+            continue
+        raw, ct = fav.get("body", b""), fav.get("content_type", "")
+        is_img = raw[:4] in (b"\x00\x00\x01\x00", b"\x89PNG") or raw[:3] == b"GIF" \
+            or b"<svg" in raw[:512].lower() or ct.startswith("image/")
+        if not (is_img and 8 <= len(raw) <= 262144):
+            continue
+        h = favicon_hash(raw)
+        if h == -1:
+            continue
+        r["favicon_hash"] = h
+        r["tech"].append({"name": f"favicon:{h}", "version": "", "category": "Favicon"})
 
 tls_rows = []
 if cfg["tls"]:

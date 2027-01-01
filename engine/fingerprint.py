@@ -6,6 +6,7 @@ CVE 映射只做「版本疑似」提示，必须人工/模板验证后才算确
 """
 from __future__ import annotations
 
+import base64
 import re
 
 # (组件, 分类, 匹配位置, 正则, 版本捕获组序号或 None)
@@ -170,6 +171,47 @@ COMPONENT_CVES = [
      "Nacos 未授权可读取配置、添加用户，导致凭据泄露。",
      "开启鉴权（nacos.core.auth.enabled=true），更换默认密钥，收敛端口。", set()),
 ]
+
+
+def favicon_hash(data: bytes) -> int:
+    """Shodan 兼容 favicon hash：murmur3_32_signed(base64(icon))。
+
+    用于把不同站点按 favicon 归并（同一套系统/SaaS 常复用相同图标），
+    也可与公开的 Shodan favicon hash 情报比对。失败回退 -1。
+    """
+    if not data:
+        return -1
+    b64 = base64.b64encode(data)
+    c1, c2, h1 = 0xCC9E2D51, 0x1B873593, 0
+    length = len(b64)
+    rounded = length & 0xFFFFFFFC
+    for i in range(0, rounded, 4):
+        k1 = b64[i] | (b64[i + 1] << 8) | (b64[i + 2] << 16) | (b64[i + 3] << 24)
+        k1 = (k1 * c1) & 0xFFFFFFFF
+        k1 = ((k1 << 15) | (k1 >> 17)) & 0xFFFFFFFF
+        k1 = (k1 * c2) & 0xFFFFFFFF
+        h1 ^= k1
+        h1 = ((h1 << 13) | (h1 >> 19)) & 0xFFFFFFFF
+        h1 = (h1 * 5 + 0xE6546B64) & 0xFFFFFFFF
+    k1 = 0
+    tail = length & 3
+    if tail == 3:
+        k1 ^= b64[rounded + 2] << 16
+    if tail >= 2:
+        k1 ^= b64[rounded + 1] << 8
+    if tail >= 1:
+        k1 ^= b64[rounded]
+        k1 = (k1 * c1) & 0xFFFFFFFF
+        k1 = ((k1 << 15) | (k1 >> 17)) & 0xFFFFFFFF
+        k1 = (k1 * c2) & 0xFFFFFFFF
+        h1 ^= k1
+    h1 ^= length
+    h1 ^= h1 >> 16
+    h1 = (h1 * 0x85EBCA6B) & 0xFFFFFFFF
+    h1 ^= h1 >> 13
+    h1 = (h1 * 0xC2B2AE35) & 0xFFFFFFFF
+    h1 ^= h1 >> 16
+    return h1 if h1 < 0x80000000 else h1 - 0x100000000
 
 
 def version_hits(fps: list) -> list:

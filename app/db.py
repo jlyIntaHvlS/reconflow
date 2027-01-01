@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -10,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DB_PATH = ROOT / "data" / "reconflow.db"
+DB_PATH = Path(os.environ.get("RECONFLOW_DATA_DIR") or (ROOT / "data")).resolve() / "reconflow.db"
 _lock = threading.Lock()
 
 

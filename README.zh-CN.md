@@ -15,8 +15,6 @@
 
 命令行等价方式：`python3 app/server.py 8848`（端口可改，占用时自动顺延）。服务只监听 `127.0.0.1`。
 
-> 仓库内另保留早期轻量控制台（`start.sh`，端口 8899，调用旧版 bash 流水线）；本平台为默认与推荐入口，两者互不冲突。
-
 ### 三档说明
 
 | 档位 | 适用 | 子域 | 端口 | 路径 | 漏洞 |
@@ -36,7 +34,7 @@
 | 0 | 授权与范围校验 | 强制授权确认、锁定根域及子域、拒绝内网/回环、工具链自检 | 授权与范围界定 |
 | 1 | 子域名枚举 | subfinder、证书透明日志、HackerTarget、RapidDNS、Anubis、DNS 字典爆破、泛解析检测、智能排序与解析验证 | 互联网暴露面梳理、影子资产发现 |
 | 2 | DNS 归一 | A/CNAME/NS/MX/TXT、AXFR 检测、C 段聚合、CDN 识别 | 资产梳理、攻击路径预判 |
-| 3 | 存活与指纹 | httpx + 内置 HTTP 双协议探测、标题/状态码/响应头、Wappalyzer 式指纹、TLS/证书核查 | Web 资产识别、指纹库、传输保密性 |
+| 3 | 存活与指纹 | httpx + 内置 HTTP 双协议探测、标题/状态码/响应头、Wappalyzer 式指纹、Shodan 兼容 favicon hash、TLS/证书核查 | Web 资产识别、指纹库、传输保密性 |
 | 4 | 端口与服务 | nmap/naabu 优先，内置 TCP connect + banner 兜底，服务映射 | 端口扫描、服务识别、高危端口收敛 |
 | 5 | 敏感路径 | ffuf 优先，内置并发探测 + 软 404 过滤，专项字典 130+ | 敏感信息清理、未授权访问、管理后台暴露 |
 | 6 | 漏洞检测 | 内置 HW 规则引擎 + 可选 nuclei（限定 severity、排除 dos/fuzz/bruteforce/headless） | 漏洞扫描、渗透测试、基线检查、口令入口排查 |
@@ -78,18 +76,18 @@ app/        平台服务、数据层、编排器、静态 UI
 engine/     引擎公共库、指纹库与 CVE 映射、HW 漏洞规则库
 stages/     7 个独立阶段脚本（全部扫描动作由此触发）
 wordlists/  子域名字典、敏感路径字典、通用路径字典
-scripts/    旧版 bash 流水线（保留作 CLI 备用，平台不依赖）
+tests/      标准库 unittest 回归测试（`python3 -m unittest discover -s tests -v`）
+docs/       集成说明（Yakit / Yaklang 对照见 docs/YAK-INTEGRATION.md）
 data/       SQLite 数据库（不入库）
 output/     每次任务的原始产物与报告（不入库）
 ```
-
-旧版命令行流水线仍可用：`./run.sh -d example.com`。
 
 ---
 
 ## 四、安全与合规
 
-- **仅用于你拥有或已获书面授权的目标**。UI 强制勾选授权确认，服务端再次校验；平台拒绝未授权启动。
+- **仅用于你拥有或已获书面授权的目标**。UI 强制勾选授权确认，服务端每次启动都显式校验（缺少 `authorized: true` 一律拒绝）；平台拒绝未授权启动。
+- 本地 API 加固：变更类请求必须为 `application/json` 且 `Origin`（如有）须为本机来源，阻断跨站表单/CSRF；响应带 `nosniff` / `X-Frame-Options: SAMEORIGIN` / `Referrer-Policy: no-referrer`；服务仅监听 `127.0.0.1`。
 - 范围锁定：所有目标必须是输入根域或其子域（含其解析出的 IP），默认拒绝私有/回环/保留地址，防止 SSRF 打到内网或越界。
 - 全部动作均为**无害黑盒探测**：不做漏洞利用、不做口令爆破、不做 DoS、不执行破坏性载荷；nuclei 若启用会排除危险模板标签。
 - 疑似项须由安全工程师人工复核；报告不构成对目标系统安全性的保证。
