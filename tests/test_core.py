@@ -18,6 +18,16 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+# CI runners (macOS/Windows) can carry a system proxy; urllib would then route
+# requests for 127.0.0.1 through it and time out. Always talk to localhost directly.
+_LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _local_open(req, timeout=5):
+    if isinstance(req, str):
+        req = urllib.request.Request(req)
+    return _LOCAL_OPENER.open(req, timeout=timeout)
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "engine"))
 sys.path.insert(0, str(ROOT / "app"))
@@ -118,7 +128,7 @@ class TestServerAPI(unittest.TestCase):
         deadline = time.time() + 10
         while time.time() < deadline:
             try:
-                urllib.request.urlopen(f"http://127.0.0.1:{cls.port}/api/health", timeout=1)
+                _local_open(f"http://127.0.0.1:{cls.port}/api/health", timeout=1)
                 break
             except Exception:
                 time.sleep(0.1)
@@ -142,7 +152,7 @@ class TestServerAPI(unittest.TestCase):
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=body,
                                      headers=headers or {}, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=5) as r:
+            with _local_open(req, timeout=5) as r:
                 return r.status, dict(r.headers), r.read()
         except urllib.error.HTTPError as e:
             with e:
