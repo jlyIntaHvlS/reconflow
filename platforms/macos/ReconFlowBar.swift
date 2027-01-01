@@ -72,17 +72,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sem.signal()
         }.resume()
         _ = sem.wait(timeout: .now() + 1.5)
-        DispatchQueue.main.async {
-            if ok != self.running {
-                self.running = ok
-                self.item.button?.image = self.icon(running: ok)
-            }
-            self.statusLine.title = self.running ? "ReconFlow · running on \(PORT)" : "ReconFlow · stopped"
-            self.startItem.isEnabled = !self.running
-            self.stopItem.isEnabled = self.running
-            self.restartItem.isEnabled = self.running
-            self.updateLoginItem()
+        // refresh() runs on the main thread (launch + Timer), so update the UI directly:
+        // a DispatchQueue.main.async hop would leave `running` stale for the launch-time check
+        // and the app would spawn a second server on 8849.
+        if ok != self.running {
+            self.running = ok
+            self.item.button?.image = self.icon(running: ok)
         }
+        self.statusLine.title = self.running ? "ReconFlow · running on \(PORT)" : "ReconFlow · stopped"
+        self.startItem.isEnabled = !self.running
+        self.stopItem.isEnabled = self.running
+        self.restartItem.isEnabled = self.running
+        self.updateLoginItem()
     }
 
     func updateLoginItem() {
