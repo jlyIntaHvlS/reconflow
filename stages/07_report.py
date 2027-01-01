@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import sys
 from collections import defaultdict
 from datetime import datetime
@@ -16,6 +17,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
 from common import action, emit, load_data, log, progress, save_data, stage_args, stat
 from vuln_rules import SEV_ORDER
+
+def md_cell(v):
+    return str(v if v is not None else "-").replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
+
+
+def atomic_write(path, text):
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
 
 a = stage_args()
 root, cfg, work = a.target, a.cfg, a.work
@@ -90,20 +104,20 @@ md.append("### 2.2 存活 Web 资产")
 md.append("")
 md.append("| URL | 状态 | 标题 | 指纹 | Server |\n| --- | --- | --- | --- | --- |")
 for r in alive[:150]:
-    md.append(f"| {r['url']} | {r['status']} | {(r.get('title') or '-').replace('|','/')[:60]} | "
-              f"{', '.join(t['name'] for t in r.get('tech',[]))[:80]} | {r.get('server','-')} |")
+    md.append(f"| {md_cell(r['url'])} | {md_cell(r['status'])} | {md_cell((r.get('title') or '-')[:60])} | "
+              f"{md_cell(', '.join(t['name'] for t in r.get('tech',[]))[:80])} | {md_cell(r.get('server','-'))} |")
 md.append("")
 md.append("### 2.3 开放端口与服务")
 md.append("")
 md.append("| 主机 | 端口 | 服务 | Banner |\n| --- | --- | --- | --- |")
 for p in ports[:200]:
-    md.append(f"| {p['host']} | {p['port']} | {p.get('service','')} | {(p.get('banner') or '-').replace('|','/')[:100]} |")
+    md.append(f"| {md_cell(p['host'])} | {md_cell(p['port'])} | {md_cell(p.get('service',''))} | {md_cell((p.get('banner') or '-')[:100])} |")
 md.append("")
 md.append("### 2.4 敏感路径命中")
 md.append("")
 md.append("| URL | 状态 |\n| --- | --- |")
 for p in paths[:150]:
-    md.append(f"| {p['url']} | {p['status']} |")
+    md.append(f"| {md_cell(p['url'])} | {md_cell(p['status'])} |")
 md.append("")
 md.append("## 三、风险明细")
 md.append("")
@@ -147,12 +161,12 @@ md.append("---")
 md.append("")
 md.append("*本报告由 ReconFlow 自动生成，疑似项须由安全工程师人工复核；本报告不构成对目标系统安全性的保证。*")
 md_text = "\n".join(md)
-(Path(work) / "report.md").write_text(md_text, encoding="utf-8")
-(Path(work) / "report.json").write_text(json.dumps({"project": project, "root": root, "generated": now,
+atomic_write(Path(work) / "report.md", md_text)
+atomic_write(Path(work) / "report.json", json.dumps({"project": project, "root": root, "generated": now,
                                                     "summary": summary, "vulns": vulns,
                                                     "assets": {"subdomains": subs, "alive": alive,
                                                                "ports": ports, "paths": paths}},
-                                                   ensure_ascii=False, indent=1), encoding="utf-8")
+                                                   ensure_ascii=False, indent=1))
 
 # ---------------------------------------------------------------- HTML
 def esc(x):
@@ -227,7 +241,7 @@ footer{{margin-top:50px;color:var(--muted);font-size:12px;text-align:center}}
 端口与服务识别 → 敏感路径探测 → 漏洞检测（内置规则引擎 + 可选 nuclei 模板）→ 风险评级与报告。<br>
 参考：OWASP Top 10、CWE、等级保护高风险判定指引。</p>
 <footer>ReconFlow 自动生成 · {now} · 疑似项需人工复核</footer></div></body></html>"""
-(Path(work) / "report.html").write_text(html_doc, encoding="utf-8")
+atomic_write(Path(work) / "report.html", html_doc)
 
 emit({"type": "report", "files": {"html": "report.html", "md": "report.md", "json": "report.json"},
       "summary": summary})

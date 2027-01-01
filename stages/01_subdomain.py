@@ -88,16 +88,22 @@ def crtsh():
 
 def hackertarget():
     r = http_fetch(f"https://api.hackertarget.com/hostsearch/?q={root}", timeout=6)
+    if not r.get("ok"):
+        return []
     return [l.split(",", 1)[0] for l in r["body"].splitlines() if "," in l]
 
 
 def rapiddns():
     r = http_fetch(f"https://rapiddns.io/subdomain/{root}?full=1", timeout=6)
+    if not r.get("ok"):
+        return []
     return re.findall(r"[\w.-]+\." + re.escape(root), r["body"], re.I)
 
 
 def anubis():
     r = http_fetch(f"https://jldc.me/anubis/subdomains/{root}", timeout=6)
+    if not r.get("ok"):
+        return []
     try:
         return [x for x in json.loads(r["body"]) if isinstance(x, str)]
     except Exception:
@@ -118,6 +124,12 @@ if cfg["sub_sources"]:
             log("warn", f"{name} 源不可用：{str(e)[:100]}")
             action(aname, atool, "skipped", str(e)[:120])
         progress("subdomain", 15 + 20 * i / len(sources), "被动情报源")
+
+COMMON = {"www", "www2", "m", "api", "admin", "mail", "vpn", "oa", "sso", "portal", "app",
+          "web", "login", "dev", "test", "git", "jenkins", "db", "redis", "es", "cdn",
+          "static", "assets", "img", "file", "upload", "pay", "order", "user", "member",
+          "manage", "console", "monitor", "nacos", "actuator", "swagger", "auth", "open",
+          "gw", "gateway", "service", "svc", "shop", "mall", "crm", "erp", "bi", "data"}
 
 # ---------------------------------------------------------------- 主动 DNS 爆破
 wildcard = False
@@ -146,7 +158,9 @@ if cfg["bruteforce"]:
         if isinstance(res, dict) or not res:
             continue
         d, ips = res
-        if baseline and set(ips) <= baseline:
+        # 泛解析按 IP 去重，但 CDN 共用 IP 的常见业务前缀（www/api 等）可能是真实资产，保留
+        _label = d[: -len(root)].rstrip(".") if d.endswith("." + root) else d
+        if baseline and set(ips) <= baseline and _label.split(".")[0] not in COMMON:
             continue  # 泛解析噪声
         if d not in found:
             found[d] = "DNS 字典爆破"
@@ -161,11 +175,6 @@ progress("subdomain", 75, "结果归一化")
 # ---------------------------------------------------------------- 收尾：智能排序 + 可解析性优先
 # 被动源常掺入大量示例/随机子域（CT 日志噪声），必须按资产价值排序后再截断，
 # 并对高分候选做一次并发解析验证，保证根域与真实资产进入后续流水线。
-COMMON = {"www", "www2", "m", "api", "admin", "mail", "vpn", "oa", "sso", "portal", "app",
-          "web", "login", "dev", "test", "git", "jenkins", "db", "redis", "es", "cdn",
-          "static", "assets", "img", "file", "upload", "pay", "order", "user", "member",
-          "manage", "console", "monitor", "nacos", "actuator", "swagger", "auth", "open",
-          "gw", "gateway", "service", "svc", "shop", "mall", "crm", "erp", "bi", "data"}
 
 def score(d):
     if d == root:

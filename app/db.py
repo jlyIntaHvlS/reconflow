@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -180,7 +181,7 @@ def get_task_json(tid, field):
         return {}
     try:
         return json.loads(t.get(field) or "{}")
-    except Exception:
+    except (TypeError, ValueError):
         return {}
 
 
@@ -216,8 +217,19 @@ def get_logs(tid, since=0, limit=400):
 
 def add_asset(tid, d):
     with _lock, conn() as c:
-        c.execute("""INSERT OR IGNORE INTO assets(task_id,kind,value,ip,status,title,tech,server,cdn,cname,cclass,source,ts)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        c.execute("""INSERT INTO assets(task_id,kind,value,ip,status,title,tech,server,cdn,cname,cclass,source,ts)
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                     ON CONFLICT(task_id,kind,value) DO UPDATE SET
+                       ip=COALESCE(NULLIF(excluded.ip,''),assets.ip),
+                       status=CASE WHEN excluded.status<>0 THEN excluded.status ELSE assets.status END,
+                       title=COALESCE(NULLIF(excluded.title,''),assets.title),
+                       tech=COALESCE(NULLIF(excluded.tech,''),assets.tech),
+                       server=COALESCE(NULLIF(excluded.server,''),assets.server),
+                       cdn=COALESCE(NULLIF(excluded.cdn,''),assets.cdn),
+                       cname=COALESCE(NULLIF(excluded.cname,''),assets.cname),
+                       cclass=COALESCE(NULLIF(excluded.cclass,''),assets.cclass),
+                       source=COALESCE(NULLIF(excluded.source,''),assets.source),
+                       ts=excluded.ts""",
                   (tid, d.get("kind", ""), d.get("value", ""), d.get("ip", ""), d.get("status", 0),
                    d.get("title", ""), d.get("tech", ""), d.get("server", ""), d.get("cdn", ""),
                    d.get("cname", ""), d.get("cclass", ""), d.get("source", ""), now()))
@@ -231,7 +243,12 @@ def add_port(tid, d):
     if not 0 < port < 65536:
         return
     with _lock, conn() as c:
-        c.execute("INSERT OR IGNORE INTO ports(task_id,host,port,service,banner,source,ts) VALUES(?,?,?,?,?,?,?)",
+        c.execute("""INSERT INTO ports(task_id,host,port,service,banner,source,ts) VALUES(?,?,?,?,?,?,?)
+                     ON CONFLICT(task_id,host,port) DO UPDATE SET
+                       service=COALESCE(NULLIF(excluded.service,''),ports.service),
+                       banner=COALESCE(NULLIF(excluded.banner,''),ports.banner),
+                       source=COALESCE(NULLIF(excluded.source,''),ports.source),
+                       ts=excluded.ts""",
                   (tid, d.get("host", ""), port, d.get("service", ""),
                    (d.get("banner") or "")[:400], d.get("source", ""), now()))
 
@@ -242,9 +259,15 @@ def add_vuln(tid, v):
     except (TypeError, ValueError):
         cvss = 0.0
     with _lock, conn() as c:
-        c.execute("""INSERT OR IGNORE INTO vulns(task_id,rule,title,severity,category,asset,url,description,
+        c.execute("""INSERT INTO vulns(task_id,rule,title,severity,category,asset,url,description,
                      evidence,remediation,confidence,cwe,owasp,cve,cvss,source,ts)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                     ON CONFLICT(task_id,rule,asset,url) DO UPDATE SET
+                       title=excluded.title,severity=excluded.severity,category=excluded.category,
+                       description=excluded.description,evidence=excluded.evidence,
+                       remediation=excluded.remediation,confidence=excluded.confidence,
+                       cwe=excluded.cwe,owasp=excluded.owasp,cve=excluded.cve,cvss=excluded.cvss,
+                       source=excluded.source,ts=excluded.ts""",
                   (tid, v.get("rule", ""), v.get("title", ""), v.get("severity", "信息"),
                    v.get("category", ""), v.get("asset", ""), v.get("url", ""),
                    v.get("description", ""), (v.get("evidence") or "")[:1200], v.get("remediation", ""),
@@ -311,31 +334,58 @@ def get_stage_actions(tid):
 
 def counts(tid):
     with conn() as c:
-        g = lambda sql: c.execute(sql, (tid,)).fetchone()[0]
-        return {
-            "subdomains": g("SELECT COUNT(*) FROM assets WHERE task_id=? AND kind='subdomain'"),
-            "hosts": g("SELECT COUNT(*) FROM assets WHERE task_id=? AND kind='host'"),
-            "alive": g("SELECT COUNT(*) FROM assets WHERE task_id=? AND kind='url'"),
-            "paths": g("SELECT COUNT(*) FROM assets WHERE task_id=? AND kind='path'"),
-            "ports": g("SELECT COUNT(*) FROM ports WHERE task_id=?"),
-            "vulns": g("SELECT COUNT(*) FROM vulns WHERE task_id=?"),
-            "severity": {r["severity"]: r["n"] for r in c.execute(
-                "SELECT severity,COUNT(*) n FROM vulns WHERE task_id=? GROUP BY severity", (tid,))},
-        }
+        row = c.execute("""SELECT
+            SUM(CASE WHEN kind='subdomain' THEN 1 ELSE 0 END) AS subdomains,
+            SUM(CASE WHEN kind='host' THEN 1 ELSE 0 END) AS hosts,
+            SUM(CASE WHEN kind='url' THEN 1 ELSE 0 END) AS alive,
+            SUM(CASE WHEN kind='path' THEN 1 ELSE 0 END) AS paths
+            FROM assets WHERE task_id=?""", (tid,)).fetchone()
+        ports = c.execute("SELECT COUNT(*) FROM ports WHERE task_id=?", (tid,)).fetchone()[0]
+        vulns = c.execute("SELECT COUNT(*) FROM vulns WHERE task_id=?", (tid,)).fetchone()[0]
+        sev = {r["severity"]: r["n"] for r in c.execute(
+            "SELECT severity,COUNT(*) n FROM vulns WHERE task_id=? GROUP BY severity", (tid,))}
+        return {"subdomains": row["subdomains"] or 0, "hosts": row["hosts"] or 0,
+                "alive": row["alive"] or 0, "paths": row["paths"] or 0,
+                "ports": ports, "vulns": vulns, "severity": sev}
+
+
+_OUTPUT_ROOT = (ROOT / "output").resolve()
+
+
+def _rm_workdir(workdir):
+    """只清理 output/ 下任务自己的临时目录，避免误删任意路径。"""
+    if not workdir:
+        return
+    try:
+        p = Path(workdir).resolve()
+        if p == _OUTPUT_ROOT or not p.is_relative_to(_OUTPUT_ROOT):
+            return
+        if p.is_dir():
+            shutil.rmtree(p, ignore_errors=True)
+    except (OSError, ValueError):
+        pass
 
 
 def delete_task(tid):
+    workdir = ""
     with _lock, conn() as c:
+        r = c.execute("SELECT workdir FROM tasks WHERE id=?", (tid,)).fetchone()
+        workdir = r["workdir"] if r else ""
         for t in ("assets", "ports", "vulns", "logs", "stage_runs", "stage_actions"):
             c.execute(f"DELETE FROM {t} WHERE task_id=?", (tid,))
         c.execute("DELETE FROM tasks WHERE id=?", (tid,))
+    _rm_workdir(workdir)
 
 
 def delete_project(pid):
     with _lock, conn() as c:
-        ids = [r[0] for r in c.execute("SELECT id FROM tasks WHERE project_id=?", (pid,))]
+        rows = c.execute("SELECT id,workdir FROM tasks WHERE project_id=?", (pid,)).fetchall()
+        ids = [r["id"] for r in rows]
+        workdirs = [r["workdir"] for r in rows]
         for t in ("assets", "ports", "vulns", "logs", "stage_runs", "stage_actions"):
             c.execute(f"DELETE FROM {t} WHERE task_id IN (SELECT id FROM tasks WHERE project_id=?)", (pid,))
         c.execute("DELETE FROM tasks WHERE project_id=?", (pid,))
         c.execute("DELETE FROM projects WHERE id=?", (pid,))
-        return ids
+    for wd in workdirs:
+        _rm_workdir(wd)
+    return ids

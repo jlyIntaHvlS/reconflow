@@ -217,12 +217,16 @@ def favicon_hash(data: bytes) -> int:
 def version_hits(fps: list) -> list:
     """根据指纹版本给出「疑似」CVE 提示。"""
     out = []
+    def _has_prefix(value, prefix):
+        # 2.1 只匹配 2.1 或 2.1.x，不能误命中 2.10
+        return value == prefix or value.startswith(prefix + ".")
+
     for fp in fps:
-        name, ver = fp["name"], (fp.get("version") or "")
+        name, ver = fp.get("name", ""), (fp.get("version") or "")
         for comp, cve, sev, affected, desc, fix, vset in COMPONENT_CVES:
             if comp != name:
                 continue
-            hit = bool(vset) and any(ver.startswith(v) for v in vset) if ver else False
+            hit = bool(vset) and any(_has_prefix(ver, v) for v in vset) if ver else False
             out.append({
                 "component": name, "version": ver, "cve": cve, "severity": sev,
                 "affected": affected, "description": desc, "remediation": fix,

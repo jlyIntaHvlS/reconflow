@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "engine"))
 sys.path.insert(0, str(ROOT / "app"))
 
 import common  # noqa: E402
-from fingerprint import detect, favicon_hash  # noqa: E402
+from fingerprint import detect, favicon_hash, version_hits  # noqa: E402
 
 
 class TestScope(unittest.TestCase):
@@ -85,6 +85,14 @@ class TestFingerprint(unittest.TestCase):
         data = bytes(range(256)) * 4
         self.assertEqual(favicon_hash(data), 282689441)
         self.assertEqual(favicon_hash(b""), -1)
+
+    def test_version_hits_prefix_boundary_and_missing_name(self):
+        hits = version_hits([{"name": "PHP", "version": "7.4.33"},
+                             {"name": "PHP", "version": "7.40"},
+                             {"version": "1.0"}])
+        php = [h for h in hits if h["component"] == "PHP"]
+        self.assertTrue(any(h["version"] == "7.4.33" and h["confirmed_by_version"] for h in php))
+        self.assertTrue(all(not h["confirmed_by_version"] for h in php if h["version"] == "7.40"))
 
     def test_tech_detect(self):
         fps = detect({"headers": {"server": "nginx/1.24.0"}, "body": "<html>wp-content</html>",
