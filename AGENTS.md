@@ -21,7 +21,7 @@ exposure assessment platform. English is the default language everywhere; Chines
   non-intrusive probing (no exploitation, no brute force, no destructive payloads).
 - **All scan actions live in `stages/`** and emit NDJSON events on stdout. The orchestrator only
   schedules, collects, stores and streams events.
-- **Do not touch Hermes config or unrelated repos.** This repo (`~/Documents/GitHub/reconflow`) is the source of truth.
+- **Do not touch Hermes config or unrelated repos.** This repo lives at `~/reconflow` (a symlink at `~/Documents/GitHub/reconflow` keeps the old path working — macOS blocks background processes from reading the real Documents folder).
 
 ## 2. UI / design self-check (mandatory, run every time you touch a screen)
 
@@ -68,7 +68,7 @@ The interface must pass all 17 checks. Treat each one as a defect if violated.
 ## 4. Before you commit
 
 1. `node --check app/static/app.js` and `python3 -m py_compile app/*.py engine/*.py stages/*.py`.
-2. Start the platform (double-click `~/Applications/ReconFlow.app`, `reconflow open`, or `python3 app/server.py 8848`) and load the page:
+2. Start the platform (`reconflow open` / menu-bar icon, or `python3 app/server.py 8848`) and load the page:
    default language must be English, 中文 toggle must work, no console errors.
 3. Run the 17-point checklist against any UI change.
 4. Keep commits scoped and describe the change in one line.

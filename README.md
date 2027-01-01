@@ -11,11 +11,12 @@ Everything is pure Python (zero third-party dependencies): external tools enhanc
 
 ## 1. Quick start
 
-1. macOS: run `bash scripts/install-macos-launcher.sh` once. It installs `~/Applications/ReconFlow.app`, a launchd user agent (`com.reconflow.platform`, starts at login, restarts on crash) and the `reconflow` CLI (`reconflow open|start|stop|restart|status|logs`). After that just double-click **ReconFlow.app** (or `reconflow open`).
-   macOS asks once for permission to read the project folder under Documents — click **Allow** (or add ReconFlow.app under System Settings → Privacy & Security → Full Disk Access).
-2. In the sidebar enter a **project name** and **target domain**, pick a profile, tick **authorization confirmation**, then click **Start scan**.
-3. The main area shows the 8-stage pipeline, live scan logs, asset and risk statistics. When done, open the HTML report or download Markdown / JSON on the **Report** tab.
-4. Click any stage card or stat card to jump to its filtered list; every finding row shows its solution inline.
+1. macOS one-time setup: `bash scripts/build-menubar-app.sh` — compiles and installs **ReconFlow.app** (native menu-bar app) and the `reconflow` CLI (`open | start | stop | restart | status | logs`).
+2. The menu-bar icon shows the service state and offers: Open platform · Start / Stop / Restart service · Open project folder · Open service log · Launch at login. `open "reconflow://open"` does the same from Spotlight / a shortcut.
+3. The app runs the server from `~/reconflow` (a symlink at `~/Documents/GitHub/reconflow` keeps the old path working) — macOS blocks background processes from reading the real Documents folder, so the repository lives outside it.
+4. In the sidebar enter a **project name** and **target domain**, pick a profile, tick **authorization confirmation**, then click **Start scan**.
+5. The main area shows the 8-stage pipeline, live scan logs, asset and risk statistics. When done, open the HTML report or download Markdown / JSON on the **Report** tab.
+6. Click any stage card or stat card to jump to its filtered list; every finding row shows its solution inline.
 
 Manual start without the app: `python3 app/server.py 8848` (port can be changed; auto-increments if busy). The service listens on `127.0.0.1` only.
 

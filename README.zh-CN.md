@@ -9,11 +9,12 @@
 
 ## 一、快速开始
 
-1. macOS：运行一次 `bash scripts/install-macos-launcher.sh`。会安装 `~/Applications/ReconFlow.app`、launchd 用户服务（`com.reconflow.platform`，登录自启、崩溃自动拉起）和 `reconflow` 命令（`reconflow open|start|stop|restart|status|logs`）。之后双击 **ReconFlow.app**（或 `reconflow open`）即可。
-   macOS 会弹一次「允许访问 Documents 文件夹」的授权框，点 **允许**（或到 系统设置 → 隐私与安全性 → 完全磁盘访问权限 里加入 ReconFlow.app）。
-2. 左侧填写 **项目名称**、**目标域名**，选择档位，勾选 **授权确认**，点击 **开始扫描**。
-3. 主区实时显示 8 阶段流水线进度、扫描日志、资产与风险统计；完成后在「评估报告」页打开 HTML 报告或下载 Markdown / JSON。
-4. 点阶段卡 / 统计卡会跳到对应数据的筛选清单；每条风险都带解决方案。
+1. macOS 一次性安装：`bash scripts/build-menubar-app.sh` — 编译安装原生菜单栏 app **ReconFlow.app** 和 `reconflow` 命令（`open | start | stop | restart | status | logs`）。
+2. 菜单栏图标显示服务状态，菜单里有：打开平台 · 启动/停止/重启服务 · 打开项目目录 · 查看日志 · 登录时启动；`open "reconflow://open"` 也能触发（Spotlight/快捷指令可用）。
+3. app 从 `~/reconflow` 运行（`~/Documents/GitHub/reconflow` 是软链接，老路径照常可用）——macOS 不允许后台进程读 Documents 真身里的代码，所以仓库放在它外面。
+4. 左侧填写 **项目名称**、**目标域名**，选择档位，勾选 **授权确认**，点击 **开始扫描**。
+5. 主区实时显示 8 阶段流水线进度、扫描日志、资产与风险统计；完成后在「评估报告」页打开 HTML 报告或下载 Markdown / JSON。
+6. 点阶段卡 / 统计卡会跳到对应数据的筛选清单；每条风险都带解决方案。
 
 手动启动（不用 app）：`python3 app/server.py 8848`（端口可改，占用时自动顺延）。服务只监听 `127.0.0.1`。
 
