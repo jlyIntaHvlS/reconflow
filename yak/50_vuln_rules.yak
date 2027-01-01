@@ -7,7 +7,7 @@ yakit.AutoInitYakit()
 
 target  = cli.String("target", cli.setRequired(true), cli.setVerboseName("目标根域"))
 work    = cli.String("work", cli.setDefault(""))
-profile = cli.String("profile", cli.setDefault("hw"))
+profile = cli.String("profile", cli.setDefault("standard"))
 stage   = cli.String("stage", cli.setDefault("vulns"))
 task    = cli.String("task", cli.setDefault("0"))
 base    = cli.String("base", cli.setDefault(""), cli.setHelp("探测基点，留空用 https://<target>"))

@@ -7,7 +7,7 @@ yakit.AutoInitYakit()
 
 target  = cli.String("target", cli.setRequired(true), cli.setVerboseName("目标根域"))
 work    = cli.String("work", cli.setDefault(""))
-profile = cli.String("profile", cli.setDefault("hw"))
+profile = cli.String("profile", cli.setDefault("standard"))
 stage   = cli.String("stage", cli.setDefault("ports"))
 task    = cli.String("task", cli.setDefault("0"))
 hosts   = cli.String("hosts", cli.setDefault(""), cli.setHelp("逗号分隔的主机；留空则只扫根域"))

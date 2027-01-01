@@ -52,15 +52,32 @@ cmd = [yak, str(script), "--target", root, "--work", str(work),
        "--profile", a.profile, "--stage", "yakit", "--task", str(a.task), "--base", base]
 
 extra = []
+import os
+import threading
+_env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
 try:
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         text=True, errors="replace", cwd=str(ROOT), bufsize=1)
+                         text=True, encoding="utf-8", errors="replace", cwd=str(ROOT), bufsize=1,
+                         env=_env)
 except Exception as e:
     log("warn", f"Yakit 脚本启动失败：{str(e)[:150]}")
     action("原生风险脚本", "Yak", "failed", str(e)[:120])
     stat("yak_enhance", 0, "yakit")
     progress("yakit", 100, "failed")
     raise SystemExit(0)
+
+
+def _drain(proc):
+    """必须在旁路线程里把 stderr 读完，否则 yak 输出较多时会写满管道把子进程卡死。"""
+    try:
+        for ln in proc.stderr:
+            if ln.strip() and ("[INFO]" not in ln and "[ERRO]" not in ln and "[WARN]" not in ln):
+                log("warn", "[Yakit] " + ln.strip()[:200])
+    except Exception:
+        pass
+
+
+threading.Thread(target=_drain, args=(p,), daemon=True).start()
 
 for line in p.stdout:
     line = line.strip()
@@ -82,9 +99,16 @@ for line in p.stdout:
         k = str(e.get("key"))
         stat(k if k.startswith("yak_") else "yak_" + k, e.get("value"), "yakit")
 try:
-    p.wait(timeout=10)
+    rc = p.wait(timeout=10)
 except Exception:
     p.terminate()
+    try:
+        rc = p.wait(timeout=5)
+    except Exception:
+        p.kill()
+        rc = -9
+if rc not in (0, None):
+    log("warn", f"Yakit 脚本退出码 {rc}，已保留其已输出的风险记录")
 
 # ---------------------------------------------------------------- 合并进报告数据
 cur = load_data(work, "vulns.json", [])

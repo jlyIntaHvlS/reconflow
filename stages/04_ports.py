@@ -69,8 +69,9 @@ if tool("nmap") and targets:
 elif tool("naabu") and targets:
     log("info", "调用 naabu 端口扫描")
     (Path(work) / "naabu_targets.txt").write_text("\n".join(targets) + "\n", encoding="utf-8")
+    # -Pn：跳过主机发现（ICMP 被封的主机也能扫到）；-timeout 单位毫秒
     rc, out, err = run_tool(["naabu", "-l", str(Path(work) / "naabu_targets.txt"), "-p", ports_spec,
-                             "-silent", "-timeout", "1500"], timeout=300)
+                             "-silent", "-Pn", "-timeout", "1500"], timeout=300)
     for line in out.splitlines():
         if ":" in line:
             h, _, p = line.strip().rpartition(":")
@@ -97,8 +98,10 @@ if not rows and targets:
             rows.append({"host": h, "port": p, "service": SERVICE_MAP.get(p, "unknown"),
                          "banner": r.get("banner", ""), "source": "tcp-connect"})
     log("ok", f"内置扫描发现 {len(rows)} 个开放端口")
-    action("端口扫描", "nmap", "skipped", "工具不可用")
-    action("端口扫描", "naabu", "skipped", "工具不可用")
+    if not tool("nmap"):
+        action("端口扫描", "nmap", "skipped", "工具不可用")
+    if not tool("naabu"):
+        action("端口扫描", "naabu", "skipped", "工具不可用")
     action("TCP 连接探测", "内置探测", "done", f"{len(rows)} 个开放端口")
 
 # ---------------------------------------------------------------- 归一化

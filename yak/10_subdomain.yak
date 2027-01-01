@@ -8,7 +8,7 @@ yakit.AutoInitYakit()
 target   = cli.String("target", cli.setRequired(true), cli.setVerboseName("目标根域"),
                       cli.setHelp("已获书面授权的根域名"))
 work     = cli.String("work", cli.setDefault(""))
-profile  = cli.String("profile", cli.setDefault("hw"))
+profile  = cli.String("profile", cli.setDefault("standard"))
 stage    = cli.String("stage", cli.setDefault("subdomain"))
 task     = cli.String("task", cli.setDefault("0"))
 dictPath = cli.String("dict", cli.setDefault(""))
