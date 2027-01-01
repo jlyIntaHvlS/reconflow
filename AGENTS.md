@@ -23,6 +23,14 @@ exposure assessment platform. English is the default language everywhere; Chines
   schedules, collects, stores and streams events.
 - **Do not touch Hermes config or unrelated repos.** This repo lives at `~/reconflow` (a symlink at `~/Documents/GitHub/reconflow` keeps the old path working — macOS blocks background processes from reading the real Documents folder).
 
+## 1b. Platform launchers
+
+- `platforms/macos/` — Swift menu-bar app (`ReconFlowBar.swift`) + `build-app.sh` (compiles `~/Applications/ReconFlow.app`, registers `reconflow://` URL scheme, installs the `reconflow` CLI).
+- `platforms/linux/` — `reconflow.sh` CLI template (repo path baked by `install.sh`) + `install.sh` (app-menu entry, icon, optional `--autostart`).
+- `platforms/windows/` — `ReconFlow.ps1` (CLI + tray app via WinForms NotifyIcon), `ReconFlow.vbs` (windowless launcher), `install.ps1` (Start Menu / Desktop / Startup shortcuts).
+- Every launcher runs `python3 app/server.py 8848` and polls `http://127.0.0.1:8848/api/health`; keep port/URL in sync with `app/server.py`.
+- Python must stay cross-platform: `pathlib`, `os.pathsep`, `os.path.join`; no POSIX-only APIs. CI (`.github/workflows/ci.yml`) runs the unittest suite on ubuntu / windows / macos and syntax checks for the launchers.
+
 ## 2. UI / design self-check (mandatory, run every time you touch a screen)
 
 The interface must pass all 17 checks. Treat each one as a defect if violated.

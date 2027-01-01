@@ -11,14 +11,23 @@ Everything is pure Python (zero third-party dependencies): external tools enhanc
 
 ## 1. Quick start
 
-1. macOS one-time setup: `bash scripts/build-menubar-app.sh` — compiles and installs **ReconFlow.app** (native menu-bar app) and the `reconflow` CLI (`open | start | stop | restart | status | logs`).
-2. The menu-bar icon shows the service state and offers: Open platform · Start / Stop / Restart service · Open project folder · Open service log · Launch at login. `open "reconflow://open"` does the same from Spotlight / a shortcut.
-3. The app runs the server from `~/reconflow` (a symlink at `~/Documents/GitHub/reconflow` keeps the old path working) — macOS blocks background processes from reading the real Documents folder, so the repository lives outside it.
-4. In the sidebar enter a **project name** and **target domain**, pick a profile, tick **authorization confirmation**, then click **Start scan**.
-5. The main area shows the 8-stage pipeline, live scan logs, asset and risk statistics. When done, open the HTML report or download Markdown / JSON on the **Report** tab.
-6. Click any stage card or stat card to jump to its filtered list; every finding row shows its solution inline.
+**Launchers — pick your OS (the web UI and the API are identical everywhere)**
 
-Manual start without the app: `python3 app/server.py 8848` (port can be changed; auto-increments if busy). The service listens on `127.0.0.1` only.
+| OS | One-time install | Daily use |
+| --- | --- | --- |
+| macOS | `bash platforms/macos/build-app.sh` | menu-bar radar icon: Open platform · Start / Stop / Restart service · log · Launch at login · `open "reconflow://open"` · `reconflow open\|status\|restart\|stop` |
+| Linux | `bash platforms/linux/install.sh` (add `--autostart` to start the service at login) | app menu → **ReconFlow** · `reconflow open\|start\|stop\|restart\|status\|logs` |
+| Windows | `powershell -ExecutionPolicy Bypass -File platforms\windows\install.ps1` (add `-Login` to run the tray at login) | Start Menu / Desktop **ReconFlow** tray icon (green = running): Open platform · Start / Stop / Restart · log · `ReconFlow.ps1 -Action status` |
+
+Every launcher only needs Python 3.9+: it starts `app/server.py 8848` in the background, waits for `/api/health`, then opens `http://127.0.0.1:8848/`.
+
+1. In the sidebar enter a **project name** and **target domain**, pick a profile, tick **authorization confirmation**, then click **Start scan**.
+2. The main area shows the 8-stage pipeline, live scan logs, asset and risk statistics. When done, open the HTML report or download Markdown / JSON on the **Report** tab.
+3. Click any stage card or stat card to jump to its filtered list; every finding row shows its solution inline.
+
+Manual start without any launcher: `python3 app/server.py 8848` (port can be changed; auto-increments if busy). The service listens on `127.0.0.1` only.
+
+> macOS note: the repo lives at `~/reconflow` with a symlink at `~/Documents/GitHub/reconflow`, because macOS blocks background processes from reading the real Documents folder.
 
 ### Profiles
 

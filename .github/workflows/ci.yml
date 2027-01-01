@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: tests (${{ matrix.os }} · Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.9', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Unit and API tests (stdlib unittest)
+        run: python -m unittest discover -s tests -v
+
+  static:
+    name: static checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Python compile
+        run: python -m py_compile app/*.py engine/*.py stages/*.py tests/*.py
+      - name: JS syntax
+        run: node --check app/static/app.js
+      - name: Shell syntax (linux + macos launchers)
+        run: |
+          bash -n platforms/linux/reconflow.sh
+          bash -n platforms/linux/install.sh
+          bash -n platforms/macos/build-app.sh

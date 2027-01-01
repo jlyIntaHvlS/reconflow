@@ -9,14 +9,23 @@
 
 ## 一、快速开始
 
-1. macOS 一次性安装：`bash scripts/build-menubar-app.sh` — 编译安装原生菜单栏 app **ReconFlow.app** 和 `reconflow` 命令（`open | start | stop | restart | status | logs`）。
-2. 菜单栏图标显示服务状态，菜单里有：打开平台 · 启动/停止/重启服务 · 打开项目目录 · 查看日志 · 登录时启动；`open "reconflow://open"` 也能触发（Spotlight/快捷指令可用）。
-3. app 从 `~/reconflow` 运行（`~/Documents/GitHub/reconflow` 是软链接，老路径照常可用）——macOS 不允许后台进程读 Documents 真身里的代码，所以仓库放在它外面。
-4. 左侧填写 **项目名称**、**目标域名**，选择档位，勾选 **授权确认**，点击 **开始扫描**。
-5. 主区实时显示 8 阶段流水线进度、扫描日志、资产与风险统计；完成后在「评估报告」页打开 HTML 报告或下载 Markdown / JSON。
-6. 点阶段卡 / 统计卡会跳到对应数据的筛选清单；每条风险都带解决方案。
+**启动器 — 按系统选一个即可（Web 界面与 API 三平台一致）**
 
-手动启动（不用 app）：`python3 app/server.py 8848`（端口可改，占用时自动顺延）。服务只监听 `127.0.0.1`。
+| 系统 | 一次性安装 | 日常使用 |
+| --- | --- | --- |
+| macOS | `bash platforms/macos/build-app.sh` | 菜单栏雷达图标：打开平台 · 启动/停止/重启服务 · 日志 · 登录时启动 · `open "reconflow://open"` · `reconflow open\|status\|restart\|stop` |
+| Linux | `bash platforms/linux/install.sh`（加 `--autostart` 登录自动起服务） | 应用菜单 → **ReconFlow** · `reconflow open\|start\|stop\|restart\|status\|logs` |
+| Windows | `powershell -ExecutionPolicy Bypass -File platforms\windows\install.ps1`（加 `-Login` 登录后自动驻留托盘） | 开始菜单 / 桌面 **ReconFlow** 托盘图标（绿色=运行中）：打开平台 · 启动/停止/重启 · 日志 · `ReconFlow.ps1 -Action status` |
+
+三个启动器都只依赖 Python 3.9+：后台启动 `app/server.py 8848`，等 `/api/health` 就绪后自动打开 `http://127.0.0.1:8848/`。
+
+1. 左侧填写 **项目名称**、**目标域名**，选择档位，勾选 **授权确认**，点击 **开始扫描**。
+2. 主区实时显示 8 阶段流水线进度、扫描日志、资产与风险统计；完成后在「评估报告」页打开 HTML 报告或下载 Markdown / JSON。
+3. 点阶段卡 / 统计卡会跳到对应数据的筛选清单；每条风险都带解决方案。
+
+手动启动（不用启动器）：`python3 app/server.py 8848`（端口可改，占用时自动顺延）。服务只监听 `127.0.0.1`。
+
+> macOS 说明：仓库真身在 `~/reconflow`，`~/Documents/GitHub/reconflow` 是软链接（macOS 不允许后台进程读 Documents 真身里的代码）。
 
 ### 三档说明
 

@@ -1,13 +1,13 @@
 #!/bin/bash
-# Build and install ReconFlow.app — a native macOS menu-bar app (Swift/AppKit).
+# Build and install ReconFlow.app — the native macOS menu-bar app (Swift/AppKit).
 #   · menu-bar item shows service state (radar / dashed circle)
 #   · menu: Open platform · Start / Stop / Restart service · Open project · Logs · Launch at login
 #   · URL scheme: reconflow://open
-# Usage: bash scripts/build-menubar-app.sh
+# Usage: bash platforms/macos/build-app.sh
 set -e
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APP="$HOME/Applications/ReconFlow.app"
-SRC="$ROOT/macos/menubar/ReconFlowBar.swift"
+SRC="$ROOT/platforms/macos/ReconFlowBar.swift"
 TMP="$(mktemp -d)"
 
 mkdir -p "$HOME/Applications"

@@ -32,8 +32,11 @@ DATA = ROOT / "data"
 WORDLISTS = ROOT / "wordlists"
 LOCAL_BIN = Path.home() / ".local" / "bin"
 
-# 让外部工具（subfinder/httpx/ffuf/amass/nmap/nuclei/naabu）可被找到
-os.environ["PATH"] = f"{LOCAL_BIN}:/opt/homebrew/bin:/usr/local/bin:{os.environ.get('PATH','')}"
+# 让外部工具（subfinder/httpx/ffuf/amass/nmap/nuclei/naabu）可被找到（跨平台）
+_extra_paths = [str(LOCAL_BIN), "/opt/homebrew/bin", "/usr/local/bin", "/snap/bin", "/usr/bin"]
+if os.name == "nt":
+    _extra_paths += [str(Path.home() / "scoop" / "shims"), r"C:\Program Files\Go\bin"]
+os.environ["PATH"] = os.pathsep.join([p for p in _extra_paths if os.path.isdir(p)] + [os.environ.get("PATH", "")])
 
 _print_lock = threading.Lock()
 _start = time.time()
