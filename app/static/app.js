@@ -58,6 +58,9 @@
       'cat.互联网暴露面': 'Internet exposure', 'cat.未授权访问': 'Unauthorized access', 'cat.敏感信息泄露': 'Information disclosure',
       'cat.安全配置缺陷': 'Misconfiguration', 'cat.已知高危漏洞': 'Vulnerable components', 'cat.弱口令/管理入口': 'Admin entry',
       'cat.传输与证书': 'Transport & TLS', 'cat.域名与解析': 'DNS', 'cat.子域接管': 'Subdomain takeover',
+      'issues.title': 'Problems seen during the scan', 'issue.waf': 'WAF / firewall', 'issue.firewall': 'Firewall filtering',
+      'issue.blocked': 'Rate limited / blocked', 'issue.captcha': 'Captcha (no AI assessment)',
+      'feat.pentest': 'Pentest (SQLi / XSS / captcha AI)', 'feat.captcha_ai': 'AI captcha assessment',
       'features.title': 'Scan features', 'feat.sub_passive': 'Passive subdomain intel', 'feat.sub_brute': 'DNS dictionary brute force',
       'feat.ports': 'Port scanning', 'feat.paths': 'Sensitive path probing', 'feat.vulns': 'Built-in rule engine',
       'feat.nuclei': 'Nuclei templates', 'feat.yakit': 'Yakit enhancement', 'feat.saved': 'Feature switches saved', 'feat.py_engine': 'Python asyncio engine', 'feat.creds': 'Default credential probe (slow)',
@@ -134,6 +137,9 @@
       'cat.互联网暴露面': '互联网暴露面', 'cat.未授权访问': '未授权访问', 'cat.敏感信息泄露': '敏感信息泄露',
       'cat.安全配置缺陷': '安全配置缺陷', 'cat.已知高危漏洞': '已知高危漏洞', 'cat.弱口令/管理入口': '弱口令/管理入口',
       'cat.传输与证书': '传输与证书', 'cat.域名与解析': '域名与解析', 'cat.子域接管': '子域接管',
+      'issues.title': '扫描中遇到的问题', 'issue.waf': 'WAF / 防火墙', 'issue.firewall': '疑似防火墙过滤',
+      'issue.blocked': '被限流 / 被拦截', 'issue.captcha': '验证码（未做 AI 评估）',
+      'feat.pentest': '渗透测试（SQLi / XSS / 验证码 AI）', 'feat.captcha_ai': 'AI 验证码评估',
       'features.title': '扫描功能', 'feat.sub_passive': '被动子域名情报', 'feat.sub_brute': 'DNS 字典爆破',
       'feat.ports': '端口扫描', 'feat.paths': '敏感路径探测', 'feat.vulns': '内置漏洞规则引擎',
       'feat.nuclei': 'nuclei 模板检测', 'feat.yakit': 'Yakit 原生增强', 'feat.saved': '功能开关已保存', 'feat.py_engine': 'Python 异步引擎（asyncio）', 'feat.creds': '默认口令探测（限速，谨慎）',
@@ -246,6 +252,7 @@
       renderStages(S.task.stages || []);
       renderRisk((S.task.counts && S.task.counts.severity) || {}, (S.task.stats && S.task.stats.summary) || {});
       renderFindings(S.vulns || []);
+      renderIssues(S.task.issues || []);
       renderAssets(); renderPorts(); renderVulns(); renderReport(S.task);
       $('taskProfile').textContent = t('profile.' + S.task.profile) || S.task.profile;
       $('taskStatus').textContent = t('status.' + S.task.status) || S.task.status;
@@ -493,6 +500,7 @@
     $('tcPorts').textContent = c.ports || 0; $('tcVulns').textContent = c.vulns || 0;
     renderRisk(c.severity || {}, (tk.stats && tk.stats.summary) || {});
     renderReport(tk);
+    renderIssues(tk.issues || []);
     const [lg, as, pt, vu] = await Promise.all([
       api(`/api/tasks/${S.taskId}/logs?since=${S.lastLog}`),
       api(`/api/tasks/${S.taskId}/assets`),
@@ -502,6 +510,17 @@
     if (lg.rows.length) { S.lastLog = lg.rows[lg.rows.length - 1].id; appendLogs(lg.rows); }
     S.assets = as.rows; S.ports = pt.rows; S.vulns = vu.rows;
     renderAssets(); renderPorts(); renderVulns(); renderFindings(vu.rows);
+  }
+
+  function issueRows(list) {
+    return list.map(x => `<div class="issue-row"><span class="issue-kind k-${esc(x.kind)}">${esc(t('issue.' + x.kind) || x.kind)}</span><span class="issue-host mono">${esc(x.host)}</span><span class="issue-detail">${esc(x.detail)}</span></div>`).join('');
+  }
+
+  function renderIssues(list) {
+    const el = $('taskIssues'); if (!el) return;
+    if (!list || !list.length) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    el.classList.remove('hidden');
+    el.innerHTML = `<div class="issues-head">${esc(t('issues.title'))} <span class="count">${list.length}</span></div>` + issueRows(list);
   }
 
   function renderStages(stages) {
@@ -783,6 +802,7 @@
       : `<div class="note-line">${esc(t('company.removedEmpty'))}</div>`}
     </section>
 
+    ${(d.issues || []).length ? `<section class="co-section"><div class="box-head"><span>${esc(t('issues.title'))}</span><span class="box-sub">${esc((d.scans && d.scans[0] && d.scans[0].finished_at) || '')}</span></div><div class="issues-box">${issueRows(d.issues)}</div></section>` : ''}
     ${(S.ai && S.ai.configured) ? `<section class="co-section" id="coAiSection">
       <div class="box-head"><span>${esc(t('co.ai.title'))}</span><span class="box-sub">${esc(t('co.ai.model'))}: ${esc(S.ai.model)}</span></div>
       <div class="ai-controls">

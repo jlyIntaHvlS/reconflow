@@ -90,6 +90,10 @@ CREATE TABLE IF NOT EXISTS stage_actions (
 CREATE TABLE IF NOT EXISTS company_changes (
   id INTEGER PRIMARY KEY AUTOINCREMENT, company_id INTEGER NOT NULL, scan_id INTEGER NOT NULL,
   change TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, ts TEXT);
+CREATE TABLE IF NOT EXISTS issues (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL, kind TEXT, host TEXT,
+  detail TEXT DEFAULT '', evidence TEXT DEFAULT '', source TEXT DEFAULT '', ts TEXT,
+  UNIQUE(task_id, kind, host));
 CREATE TABLE IF NOT EXISTS stage_data (
   k TEXT PRIMARY KEY, v TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS settings (
@@ -425,7 +429,8 @@ def set_setting(key, value):
 
 
 FEATURE_DEFAULTS = {"sub_passive": 1, "sub_brute": 1, "ports": 1, "paths": 1,
-                    "vulns": 1, "nuclei": 1, "yakit": 1, "py_engine": 1, "creds": 0}
+                    "vulns": 1, "nuclei": 1, "yakit": 1, "py_engine": 1, "creds": 0,
+                    "pentest": 1, "captcha_ai": 1}
 
 
 def get_features():
@@ -470,3 +475,18 @@ def set_stage_data(work_key, name, obj):
         c.execute("INSERT INTO stage_data(k,v) VALUES(?,?) "
                   "ON CONFLICT(k) DO UPDATE SET v=excluded.v",
                   (f"{work_key}:{name}", json.dumps(obj, ensure_ascii=False)))
+
+
+def add_issue(tid, d):
+    """Record a scan problem seen during scanning: WAF/firewall fingerprint, IP blocked, filtered ports..."""
+    with _lock, conn() as c:
+        c.execute("""INSERT INTO issues(task_id,kind,host,detail,evidence,source,ts) VALUES(?,?,?,?,?,?,?)
+                     ON CONFLICT(task_id,kind,host) DO UPDATE SET detail=excluded.detail,
+                       evidence=excluded.evidence, ts=excluded.ts""",
+                  (tid, d.get("kind", ""), d.get("host", ""), str(d.get("detail", ""))[:600],
+                   str(d.get("evidence", ""))[:800], d.get("source", ""), now()))
+
+
+def get_issues(tid):
+    with conn() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM issues WHERE task_id=? ORDER BY id", (tid,)).fetchall()]

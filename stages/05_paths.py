@@ -87,9 +87,13 @@ if a.feat("py_engine"):
     py_done = True
     import asyncio
     import async_scan
+    _notes = []
     results = asyncio.run(async_scan.dir_fuzz(
         bases, paths, rps=min(float(cfg["rps"]), 12.0), timeout=cfg["timeout"],
-        progress=lambda f: progress("paths", 8 + 70 * f, "asyncio 路径探测中")))
+        progress=lambda f: progress("paths", 8 + 70 * f, "asyncio 路径探测中"), notes=_notes))
+    from common import issue as _issue
+    for _n in _notes:
+        _issue(_n["kind"], _n["host"], _n["detail"], _n.get("evidence", ""), _n.get("source", ""))
     log("ok", f"Python asyncio 路径探测命中 {len(results)} 条")
     action("路径探测", "Python asyncio", "done", f"{len(bases)} 个基点，命中 {len(results)} 条")
 # ---------------------------------------------------------------- ffuf

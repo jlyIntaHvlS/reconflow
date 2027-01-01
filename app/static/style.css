@@ -293,3 +293,11 @@ select.input{height:34px;padding:0 6px}
 .features-section{margin-top:26px;padding-top:18px;border-top:1px solid var(--line)}
 .feat-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px}
 .feat-grid .auth-check{margin:4px 0}
+.issues-box{margin:10px 0 4px;border:1px solid var(--line);border-left:3px solid var(--amber, #c9852a);border-radius:var(--radius);background:var(--panel);padding:8px 12px}
+.issues-head{font-size:11.5px;font-weight:600;color:var(--text2);margin-bottom:4px}
+.issue-row{display:flex;gap:8px;align-items:baseline;font-size:11.5px;line-height:1.7;flex-wrap:wrap}
+.issue-kind{flex:0 0 auto;font-size:10.5px;border:1px solid var(--line);border-radius:3px;padding:0 5px;color:var(--text2)}
+.issue-kind.k-blocked{color:var(--red);border-color:var(--red)}
+.issue-kind.k-waf,.issue-kind.k-firewall{color:var(--amber, #c9852a)}
+.issue-host{color:var(--text2)}
+.issue-detail{color:var(--fg, var(--foreground))}

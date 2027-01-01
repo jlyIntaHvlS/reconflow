@@ -57,9 +57,13 @@ if use_py:
     import async_scan
     py_rps = min(120.0, max(20.0, cfg["rps"] * 3))
     log("info", f"[端口扫描] Python asyncio：{len(targets)} 个目标 × {len(ports)} 个端口，全局限速 {py_rps:.0f} req/s")
+    _notes = []
     rows += asyncio.run(async_scan.scan_ports(
         targets, ports, rps=py_rps, timeout=1.6 if a.profile != "deep" else 1.2,
-        progress=lambda f: progress("ports", 10 + 70 * f, "asyncio 端口扫描中")))
+        progress=lambda f: progress("ports", 10 + 70 * f, "asyncio 端口扫描中"), notes=_notes))
+    from common import issue as _issue
+    for _n in _notes:
+        _issue(_n["kind"], _n["host"], _n["detail"], _n.get("evidence", ""), _n.get("source", ""))
     for r in rows:
         r["service"] = SERVICE_MAP.get(r["port"], "unknown")
     log("ok", f"Python asyncio 扫描发现 {len(rows)} 个开放端口")

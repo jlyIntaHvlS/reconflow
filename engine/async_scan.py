@@ -43,12 +43,16 @@ class AsyncRateLimiter:
 
 
 # ------------------------------------------------------------------ TCP ports
-async def tcp_open(host: str, port: int, timeout: float = 1.5):
-    """Return banner text if TCP connects, else None."""
+async def tcp_probe(host: str, port: int, timeout: float = 1.5):
+    """Return (state, banner) where state is open / refused / timeout / error."""
     try:
         reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=timeout)
+    except asyncio.TimeoutError:
+        return "timeout", ""
+    except ConnectionRefusedError:
+        return "refused", ""
     except Exception:
-        return None
+        return "error", ""
     banner = ""
     try:
         data = await asyncio.wait_for(reader.read(256), timeout=0.5)
@@ -59,16 +63,27 @@ async def tcp_open(host: str, port: int, timeout: float = 1.5):
         writer.close()
     except Exception:
         pass
-    return banner
+    return "open", banner
+
+
+async def tcp_open(host: str, port: int, timeout: float = 1.5):
+    """Return banner text if TCP connects, else None."""
+    state, banner = await tcp_probe(host, port, timeout)
+    return banner if state == "open" else None
 
 
 async def scan_ports(targets, ports, rps: float = 60.0, timeout: float = 1.5,
-                     concurrency: int = 400, per_host: int = 80, progress=None):
-    """Async TCP connect scan across targets x ports, globally rate-limited."""
+                     concurrency: int = 400, per_host: int = 80, progress=None, notes=None):
+    """Async TCP connect scan across targets x ports, globally rate-limited.
+
+    notes (list, optional): receives {"kind","host","detail","evidence","source"} records, e.g. hosts whose
+    ports all time out -> likely a firewall dropping packets.
+    """
     limiter = AsyncRateLimiter(rps)
     global_sem = asyncio.Semaphore(concurrency)
     host_sems = {h: asyncio.Semaphore(per_host) for h in targets}
     rows = []
+    states = {h: {"open": 0, "timeout": 0, "refused": 0, "error": 0} for h in targets}
     total = max(1, len(targets) * len(ports))
     done = 0
 
@@ -78,8 +93,9 @@ async def scan_ports(targets, ports, rps: float = 60.0, timeout: float = 1.5,
             async with host_sems[host]:
                 async with global_sem:
                     await limiter.acquire()
-                    banner = await tcp_open(host, port, timeout)
-                    if banner is not None:
+                    state, banner = await tcp_probe(host, port, timeout)
+                    states[host][state] += 1
+                    if state == "open":
                         rows.append({"host": host, "port": int(port), "banner": banner,
                                      "service": "", "source": "python-asyncio"})
         finally:
@@ -88,6 +104,14 @@ async def scan_ports(targets, ports, rps: float = 60.0, timeout: float = 1.5,
                 progress(done / total)
 
     await asyncio.gather(*[one(h, p) for h in targets for p in ports])
+    if notes is not None:
+        for h, st in states.items():
+            attempts = st["open"] + st["timeout"] + st["refused"] + st["error"]
+            if attempts >= 3 and st["open"] == 0 and st["timeout"] >= attempts * 0.6:
+                notes.append({"kind": "firewall", "host": h,
+                              "detail": "所有扫描端口均超时（无 RST），疑似防火墙/ACL 丢包过滤",
+                              "evidence": f"超时 {st['timeout']} / 尝试 {attempts}，open {st['open']}",
+                              "source": "python-asyncio 端口扫描"})
     return rows
 
 
@@ -148,8 +172,13 @@ async def probe_http(urls, rps: float = 12.0, timeout: float = 5.0, workers: int
 
 
 # ------------------------------------------------------------------ path fuzz
-async def dir_fuzz(bases, paths, rps: float = 8.0, timeout: float = 5.0, workers: int = 10, progress=None):
-    """Async directory / sensitive-file probe with per-base soft-404 baseline filtering."""
+async def dir_fuzz(bases, paths, rps: float = 8.0, timeout: float = 5.0, workers: int = 10, progress=None, notes=None):
+    """Async directory / sensitive-file probe with per-base soft-404 baseline filtering.
+
+    notes (list, optional): receives WAF / blocked records when responses look like 429 rate limiting or a WAF block page.
+    """
+    import waf as _waf
+    blocked_stat = {b: {"429": 0, "block": 0, "waf": ""} for b in bases}
     limiter = AsyncRateLimiter(rps)
     sem = asyncio.Semaphore(workers)
     root_tag = str(abs(hash(tuple(bases))))[-6:]
@@ -180,6 +209,17 @@ async def dir_fuzz(bases, paths, rps: float = 8.0, timeout: float = 5.0, workers
             if not isinstance(resp, dict) or resp.get("error"):
                 return
             st = int(resp.get("status", 0))
+            _hdrs = resp.get("headers") or {}
+            _b = resp.get("body") or ""
+            if st == 429:
+                blocked_stat[b]["429"] += 1
+                return
+            _blk = _waf.blocked(st, _hdrs, _b)
+            if _blk:
+                blocked_stat[b]["block"] += 1
+                if not blocked_stat[b]["waf"]:
+                    blocked_stat[b]["waf"] = _waf.detect(_hdrs, _b, st) or ""
+                return
             if st not in (200, 204, 206, 301, 302, 303, 307, 308, 401, 403):
                 return
             length = int(resp.get("length", 0) or 0)
@@ -200,6 +240,20 @@ async def dir_fuzz(bases, paths, rps: float = 8.0, timeout: float = 5.0, workers
                 progress(done / total)
 
     await asyncio.gather(*[one(b, p) for b, p in jobs])
+    if notes is not None:
+        from urllib.parse import urlparse as _up
+        for b, stt in blocked_stat.items():
+            if stt["429"] or stt["block"]:
+                host = _up(b).hostname or b
+                wname = stt["waf"]
+                notes.append({"kind": "blocked", "host": host,
+                              "detail": ("路径探测被限流/拦截：" + (f"429×{stt['429']} " if stt["429"] else "")
+                                         + (f"拦截页×{stt['block']}" if stt["block"] else "")
+                                         + (f"（{wname}）" if wname else "")),
+                              "evidence": b, "source": "python-asyncio 路径探测"})
+                if wname:
+                    notes.append({"kind": "waf", "host": host, "detail": f"检测到 WAF / 防护设备：{wname}",
+                                  "evidence": b, "source": "WAF 指纹库"})
     return hits
 
 

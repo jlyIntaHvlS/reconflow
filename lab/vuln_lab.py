@@ -76,6 +76,7 @@ class Lab(BaseHTTPRequestHandler):
                     return
             self._send(200, "<html><head><title>Vuln Lab</title></head><body>"
                             "<h1>Internal Portal</h1><p><a href='/admin/login'>Admin</a></p>"
+                            "<p><a href='/search?q=hello'>Search</a></p>"
                             "<p>contact: admin (plain HTTP)</p></body></html>")
             return
         if p == "/.git/HEAD":
@@ -113,7 +114,20 @@ class Lab(BaseHTTPRequestHandler):
         if p == "/admin/login":
             self._send(200, "<html><head><title>Admin Login</title></head><body>"
                             "<form method='post'><input name='username'><input name='password' type='password'>"
+                            "<label>验证码</label><img src='/captcha.png' alt='captcha'>"
+                            "<input name='captcha' placeholder='请输入验证码'>"
                             "<button>Login</button></form></body></html>")
+            return
+        if p == "/search":
+            q = (q.get("q") or [""])[0]
+            if "'" in q or '"' in q:  # 模拟 SQL 报错（教学用）
+                self._send(200, "<html><body><h1>Database error</h1>You have an error in your SQL syntax; "
+                                "check the manual that corresponds to your MySQL server version for the right syntax to use near line 1</body></html>")
+            else:  # 原样回显（反射型 XSS + 普通搜索）
+                self._send(200, f"<html><head><title>Search</title></head><body><h1>Results for: {q}</h1></body></html>")
+            return
+        if p == "/captcha.png":
+            self._send(200, b"\x89PNG\r\n\x1a\n fake captcha image", "image/png")
             return
         if p == "/admin":
             self._send(200, "<html><head><title>Admin Console</title></head><body>Admin Console</body></html>")
@@ -122,7 +136,7 @@ class Lab(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"ok": True}), "application/json")
             return
         if p == "/robots.txt":
-            self._send(200, "User-agent: *\nDisallow: /admin\n", "text/plain")
+            self._send(200, "User-agent: *\nDisallow: /admin\nDisallow: /search?q=test\n", "text/plain")
             return
         self._send(404, "Not Found", "text/plain")
 

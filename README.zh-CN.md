@@ -158,3 +158,13 @@ yak yak/reconflow_scan.yak --target example.com --profile standard
 - **扫描 / 爆破 / 渗透检测全部由 Python 脚本驱动**（`engine/async_scan.py`、`engine/extra_checks.py`）：asyncio 异步 + 全局令牌桶限速（带抖动）+ 单主机并发上限 + 软 404 基线，尽量温和，避免被 WAF 拦或把出口 IP 封掉。nmap/naabu/httpx/ffuf/nuclei 只是可选外部工具，「Python 异步引擎」开关默认开启。
 - **所有阶段结果都存进 SQLite**（`data/reconflow.db` 的 `stage_data` 表），macOS / Windows / Linux 行为一致；只有渲染好的报告还在 `output/` 下。
 - **本地靶场**：`python3 lab/vuln_lab.py --port 8081`（只绑 127.0.0.1），然后扫 `lvh.me`；里面有 .git、.env、备份包、actuator/heapdump、WEB-INF、phpinfo、CORS 反射、开放重定向、默认口令 admin/admin。
+
+## 九、安装依赖（一条指令）
+
+ReconFlow 只用 Python 标准库，**不需要任何第三方包**。按文档要求跑一条安装指令即可：
+
+```bash
+python3 -m pip install -r requirements.txt
+```
+
+可选外部程序（都可以不装，纯 Python 引擎已覆盖）：`nuclei`、`naabu`、`subfinder`、`httpx`、`ffuf`、`yak`。

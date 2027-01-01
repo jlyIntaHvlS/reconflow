@@ -49,6 +49,10 @@ STAGES = [
     {"key": "vulns", "label": "漏洞检测与风险评级", "script": "06_vulns.py", "timeout": 600,
      "desc": "内置规则引擎 + 可选 nuclei 模板",
      "actions": [("漏洞规则引擎", "内置规则"), ("模板化漏洞检测", "nuclei")]},
+    {"key": "pentest", "label": "渗透测试（SQLi / XSS / 验证码）", "script": "09_pentest.py", "timeout": 420,
+     "desc": "基于扫描结果的主动验证：SQL 注入、反射型 XSS、验证码 AI 评估",
+     "actions": [("SQL 注入检测", "Python asyncio"), ("反射型 XSS 检测", "Python asyncio"),
+                 ("验证码 AI 评估", "AI")]},
     {"key": "yakit", "label": "Yakit 原生能力增强", "script": "08_yakit.py", "timeout": 240,
      "desc": "调用 Yak 原生风险脚本，桥接进平台事件流与报告",
      "actions": [("原生风险脚本", "Yak")]},
@@ -292,6 +296,9 @@ class ScanManager:
         elif typ == "report":
             report.update(e.get("files", {}))
             report["summary"] = e.get("summary", {})
+        elif typ == "issue":
+            db.add_issue(tid, e)
+            db.add_log(tid, "warn", f"[扫描问题] {e.get('host','')} · {e.get('detail','')}")
         elif typ == "error":
             db.add_log(tid, "error", e.get("message", "阶段脚本报错"))
 

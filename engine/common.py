@@ -74,6 +74,12 @@ def stat(key: str, value, stage: str = "") -> None:
     emit({"type": "stat", "key": key, "value": value, "stage": stage})
 
 
+def issue(kind: str, host: str, detail: str = "", evidence: str = "", source: str = "") -> None:
+    """Emit a scan problem (WAF, blocked IP, filtered ports, ...) so the UI can show it."""
+    emit({"type": "issue", "kind": str(kind), "host": str(host), "detail": str(detail)[:600],
+          "evidence": str(evidence)[:800], "source": str(source)})
+
+
 def fatal(message: str) -> None:
     emit({"type": "error", "message": message})
     sys.exit(2)

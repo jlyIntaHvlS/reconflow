@@ -1,0 +1,7 @@
+# ReconFlow runs on the Python standard library only — no third-party packages are required.
+# One command (installs nothing extra, but satisfies the documented install step):
+#   python3 -m pip install -r requirements.txt
+#
+# Optional extras (only if you want them):
+#   requests      # alternative HTTP client for your own scripts
+#   pytest        # nicer test runner (python3 -m unittest discover -s tests works out of the box)

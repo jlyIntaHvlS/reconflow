@@ -166,6 +166,7 @@ class Handler(BaseHTTPRequestHandler):
                 d["stages"] = db.get_stages(tid)
                 d["stage_actions"] = db.get_stage_actions(tid)
                 d["counts"] = db.counts(tid)
+                d["issues"] = db.get_issues(tid)
                 for f in ("stats", "meta", "report"):
                     try:
                         d[f] = json.loads(d.get(f) or "{}")
@@ -178,6 +179,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"rows": db.get_ports(tid)})
             if sub == "vulns":
                 return self._json({"rows": db.get_vulns(tid, one("severity"), one("q"))})
+            if sub == "issues":
+                return self._json({"rows": db.get_issues(tid)})
             if sub == "logs":
                 try:
                     since = max(0, int(one("since", "0") or 0))

@@ -175,6 +175,24 @@ else:
     action("TLS 证书核查", "内置 TLS 检测", "skipped", "档位未启用")
 save_data(work, "tls.json", tls_rows)
 
+# WAF / 防火墙指纹 → 记为「扫描遇到的问题」（单次扫描与公司资产页都会展示）
+try:
+    from common import issue as _issue
+    import waf as _waf
+    _seen = set()
+    for _r in alive:
+        _w = _waf.detect(_r.get("headers") or {}, _r.get("body") or "", int(_r.get("status") or 0))
+        if _w and _r.get("host") not in _seen:
+            _seen.add(_r.get("host"))
+            _issue("waf", _r.get("host", ""), f"检测到 WAF / 防护设备：{_w}",
+                   f"HTTP {_r.get('status')} {_r.get('url', '')}", "WAF 指纹库")
+    if _seen:
+        action("WAF 指纹识别", "内置 WAF 指纹库", "done", f"{len(_seen)} 个主机命中 WAF/防护设备")
+    else:
+        action("WAF 指纹识别", "内置 WAF 指纹库", "done", "未命中已知 WAF 指纹")
+except Exception as _e:
+    log("warn", f"WAF 指纹识别异常：{str(_e)[:80]}")
+
 save_data(work, "alive.json", alive)
 stat("alive", len(alive), "alive")
 stat("fingerprints", sum(len(r["tech"]) for r in alive), "alive")

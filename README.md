@@ -157,3 +157,13 @@ The interface defaults to **English**; use the `中文` / `EN` button in the top
 - **All scanning / brute force / pentest checks are pure Python** (`engine/async_scan.py`, `engine/extra_checks.py`). They use asyncio with a global token-bucket rate limiter (plus jitter), per-host concurrency caps and soft-404 baselining, so a scan stays polite and does not get the scanner IP banned. External binaries (nmap/naabu/httpx/ffuf/nuclei) are optional; the "Python asyncio engine" feature switch is on by default.
 - **All stage results are stored in SQLite** (`data/reconflow.db`, table `stage_data`), so the platform behaves the same on macOS, Windows and Linux; only rendered reports stay on disk under `output/`.
 - **Local vulnerable lab** for practice: `python3 lab/vuln_lab.py --port 8081` (binds 127.0.0.1 only) then scan `lvh.me` — it exposes `.git`, `.env`, backups, actuator/heapdump, WEB-INF, phpinfo, CORS reflection, open redirect and a default `admin/admin` login.
+
+## 9. Install (one command)
+
+ReconFlow is pure Python (standard library only) — **no third-party packages are needed**. To satisfy the install step in one command:
+
+```bash
+python3 -m pip install -r requirements.txt
+```
+
+Optional external binaries (all optional, the pure-Python engine covers them): `nuclei`, `naabu`, `subfinder`, `httpx`, `ffuf`, `yak`.

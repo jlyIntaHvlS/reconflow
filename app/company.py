@@ -190,7 +190,18 @@ def detail(cid):
             "latest_changes": {"added": added, "removed": removed},
             "assets": assets,
             "ai_reports": _ai_reports(int(cid)),
+            "issues": _issues(scans[0].get("task_ids") if scans else []),
         }
+
+
+def _issues(task_ids):
+    out = []
+    for tid in (task_ids or []):
+        try:
+            out += db.get_issues(int(tid))
+        except Exception:
+            pass
+    return out
 
 
 def _ai_reports(cid, limit=5):
