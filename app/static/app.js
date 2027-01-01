@@ -170,6 +170,9 @@
   const toolLabel = (name) => LANG === 'en' ? (TOOL_EN[name] || name) : name;
   const actLabel = (name) => LANG === 'en' ? (ACT_EN[name] || name) : name;
 
+  const STAGE_JUMP = { subdomain: ['assets', 'subdomain'], dns: ['assets', 'host'], alive: ['assets', 'url'],
+    ports: ['ports', ''], paths: ['assets', 'path'], vulns: ['vulns', ''], yakit: ['vulns', ''], report: ['report', ''] };
+
   const SEV = ['严重', '高危', '中危', '低危', '信息'];
   const SEVC = {'严重': '#e5484d', '高危': '#f76b15', '中危': '#e0aa20', '低危': '#3e9ddd', '信息': '#6b7893'};
   const SEVN = (s) => t('sev.' + s) || s;
@@ -274,6 +277,10 @@
       const key = b.dataset.stage;
       S.stageOpen = S.stageOpen === key ? null : key;
       renderStages(S.task ? (S.task.stages || []) : []);
+      if (S.stageOpen) {  // 阶段卡：展开动作面板 + 跳到对应数据清单并筛选
+        const j = STAGE_JUMP[key] || [];
+        if (j.length) jump(j[0], j[1] || '');
+      }
     };
     $('assetKinds').onclick = e => {
       const c = e.target.closest('.chip'); if (!c) return;
