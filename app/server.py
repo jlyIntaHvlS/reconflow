@@ -12,6 +12,7 @@ import sys
 import threading
 import urllib.parse
 import webbrowser
+import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -34,6 +35,23 @@ for _stream in (sys.stdout, sys.stderr):
 
 STATIC = ROOT / "app" / "static"
 VERSION = "3.0.0"
+
+
+class ReconServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer without the reverse-DNS lookup in server_bind().
+
+    HTTPServer.server_bind() calls socket.getfqdn(host); on CI runners (and any host
+    without working reverse DNS) that call can block for tens of seconds before the
+    server even starts listening. We bind the socket directly instead.
+    """
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -335,8 +353,7 @@ def main():
     company.start_scheduler()
     port = find_port(int(sys.argv[1]) if len(sys.argv) > 1 else 8848)
     url = f"http://127.0.0.1:{port}/"
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    srv.daemon_threads = True
+    srv = ReconServer(("127.0.0.1", port), Handler)
     print(f"ReconFlow 平台已启动: {url}")
     print(f"引擎: Python {sys.version.split()[0]} | 数据库: {db.DB_PATH}")
     print("按 Ctrl+C 停止服务")
