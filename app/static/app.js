@@ -14,7 +14,7 @@
   const I18N = {
     en: {
       'doc.title': 'ReconFlow · Exposure assessment',
-      'nav.scan': 'Single scan', 'nav.companies': 'Company assets',
+      'nav.scan': 'Single scan', 'nav.companies': 'Company assets', 'nav.settings': 'Settings',
       'tools.pill': 'Tools', 'theme.title': 'Toggle theme', 'lang.btn': '中文',
       'newscan': 'New scan',
       'label.domain': 'Target domain', 'label.name': 'Project name', 'label.profile': 'Profile',
@@ -58,6 +58,17 @@
       'cat.互联网暴露面': 'Internet exposure', 'cat.未授权访问': 'Unauthorized access', 'cat.敏感信息泄露': 'Information disclosure',
       'cat.安全配置缺陷': 'Misconfiguration', 'cat.已知高危漏洞': 'Vulnerable components', 'cat.弱口令/管理入口': 'Admin entry',
       'cat.传输与证书': 'Transport & TLS', 'cat.域名与解析': 'DNS', 'cat.子域接管': 'Subdomain takeover',
+      'settings.title': 'AI settings', 'settings.sub': 'Connect a model provider to run AI inspection on company assets.',
+      'settings.provider': 'Provider', 'settings.base': 'Base URL', 'settings.model': 'Model', 'settings.key': 'API key',
+      'settings.save': 'Save', 'settings.test': 'Test connection', 'settings.clear': 'Clear key',
+      'settings.saved': 'AI settings saved', 'settings.tested': 'Connection OK: ', 'settings.clearDone': 'API key cleared',
+      'settings.statusOn': 'Configured · ', 'settings.statusOff': 'Not configured — fill in provider, URL, model and key',
+      'projects.deleteConfirm': 'Delete this project and its scans?',
+      'co.ai.title': 'AI inspection', 'co.ai.unconfigured': 'AI not configured', 'co.ai.needConfig': 'Configure an AI provider in Settings first',
+      'co.ai.enable': 'Periodic AI inspection', 'co.ai.every': 'Every {h}h', 'co.ai.confirm': 'Confirm', 'co.ai.run': 'Run now',
+      'co.ai.running': 'Running AI inspection…', 'co.ai.done': 'AI inspection finished', 'co.ai.failed': 'AI inspection failed: ',
+      'co.ai.last': 'Last inspection', 'co.ai.never': 'Never run', 'co.ai.model': 'Model',
+      'co.ai.trigger.manual': 'manual', 'co.ai.trigger.schedule': 'scheduled', 'co.ai.next': 'Next due',
       'company.new': 'New company', 'company.name': 'Company', 'company.nameph': 'Acme Ltd.',
       'company.domains': 'Domains, one per line', 'company.domainsph': 'acme.com\nacme.cn',
       'company.interval': 'Auto scan', 'interval.0': 'Off', 'interval.24': 'Daily', 'interval.168': 'Weekly', 'interval.custom': 'Custom',
@@ -76,7 +87,7 @@
     },
     zh: {
       'doc.title': 'ReconFlow · 暴露面评估',
-      'nav.scan': '单次扫描', 'nav.companies': '公司资产',
+      'nav.scan': '单次扫描', 'nav.companies': '公司资产', 'nav.settings': '设置',
       'tools.pill': '工具链', 'theme.title': '切换主题', 'lang.btn': 'EN',
       'newscan': '新建扫描',
       'label.domain': '目标域名', 'label.name': '项目名称', 'label.profile': '扫描档位',
@@ -120,6 +131,17 @@
       'cat.互联网暴露面': '互联网暴露面', 'cat.未授权访问': '未授权访问', 'cat.敏感信息泄露': '敏感信息泄露',
       'cat.安全配置缺陷': '安全配置缺陷', 'cat.已知高危漏洞': '已知高危漏洞', 'cat.弱口令/管理入口': '弱口令/管理入口',
       'cat.传输与证书': '传输与证书', 'cat.域名与解析': '域名与解析', 'cat.子域接管': '子域接管',
+      'settings.title': 'AI 设置', 'settings.sub': '配置模型服务后，可在公司资产页启用 AI 巡检。',
+      'settings.provider': '服务商', 'settings.base': '接口地址 Base URL', 'settings.model': '模型', 'settings.key': 'API Key',
+      'settings.save': '保存', 'settings.test': '测试连接', 'settings.clear': '清除 Key',
+      'settings.saved': 'AI 设置已保存', 'settings.tested': '连接成功：', 'settings.clearDone': 'API Key 已清除',
+      'settings.statusOn': '已配置 · ', 'settings.statusOff': '未配置 —— 请填写服务商、地址、模型和 Key',
+      'projects.deleteConfirm': '删除这个项目及其扫描记录？',
+      'co.ai.title': 'AI 巡检', 'co.ai.unconfigured': 'AI 未配置', 'co.ai.needConfig': '请先在「设置」里配置 AI 服务',
+      'co.ai.enable': '开启 AI 定时巡检', 'co.ai.every': '每 {h} 小时', 'co.ai.confirm': '确认', 'co.ai.run': '立即巡检',
+      'co.ai.running': 'AI 巡检中…', 'co.ai.done': 'AI 巡检完成', 'co.ai.failed': 'AI 巡检失败：',
+      'co.ai.last': '上次巡检', 'co.ai.never': '尚未巡检', 'co.ai.model': '模型',
+      'co.ai.trigger.manual': '手动', 'co.ai.trigger.schedule': '定时', 'co.ai.next': '下次',
       'company.new': '新建公司', 'company.name': '公司名称', 'company.nameph': '例如：某某科技',
       'company.domains': '公司域名（每行一个）', 'company.domainsph': 'acme.com\nacme.cn',
       'company.interval': '定时扫描', 'interval.0': '关闭', 'interval.24': '每天', 'interval.168': '每周', 'interval.custom': '自定义',
@@ -190,6 +212,7 @@
     view: 'scan', taskId: null, profile: 'standard', stages: [], projects: [], tasks: [], lastLog: 0, tab: 'overview',
     assetKind: '', sev: '', vulns: [], assets: [], ports: [], task: null, running: false, stageOpen: null,
     companies: [], coId: null, coDetail: null, coSig: '', coKind: '', coSearch: '', coInterval: 0,
+    ai: null, providers: [],
   };
 
   const toast = (msg, err) => {
@@ -221,6 +244,7 @@
     }
     renderCoList();
     if (S.coDetail) renderCoDetail(true);
+    if ($('aiStatus')) renderSettings();
   }
 
   /* ------------------------------ init / bind ------------------------------ */
@@ -229,6 +253,7 @@
     bind();
     applyI18n();
     await loadState();
+    loadSettings().catch(() => {});
     if (S.taskId) { try { await loadTask(); } catch (e) {} }
     setInterval(tick, 1500);
   }
@@ -249,7 +274,9 @@
       [...$('mainNav').children].forEach(x => x.classList.toggle('active', x === b));
       $('view-scan').classList.toggle('hidden', S.view !== 'scan');
       $('view-companies').classList.toggle('hidden', S.view !== 'companies');
+      $('view-settings').classList.toggle('hidden', S.view !== 'settings');
       if (S.view === 'companies') loadCompanies();
+      if (S.view === 'settings') loadSettings();
     };
     $('profileRow').onclick = e => {
       const b = e.target.closest('.seg-btn'); if (!b) return;
@@ -301,6 +328,19 @@
     $('openReport').onclick = () => open('html');
     $('dlMd').onclick = () => open('md');
     $('dlJson').onclick = () => open('json');
+
+    $('aiProvider').onchange = () => {
+      const pr = (S.providers || []).find(x => x.id === $('aiProvider').value);
+      if (pr) { $('aiBase').value = pr.base_url || ''; $('aiModel').value = pr.model || ''; }
+    };
+    $('aiSaveBtn').onclick = saveSettings;
+    $('aiTestBtn').onclick = testAI;
+    $('aiClearBtn').onclick = async () => {
+      try {
+        await api('/api/settings/clear-key', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+        toast(t('settings.clearDone')); await loadSettings();
+      } catch (e) { toast(e.message, true); }
+    };
 
     // company form
     $('coIntervalRow').onclick = e => {
@@ -392,12 +432,30 @@
       const last = ts[0];
       const st = last ? last.status : 'idle';
       const color = st === 'completed' ? 'var(--green)' : (st === 'running' || st === 'queued') ? 'var(--accent)' : 'var(--muted)';
-      return `<div class="project-item ${last && last.id === S.taskId ? 'active' : ''}" data-tid="${last ? last.id : ''}">
-        <div class="pi-name"><span>${esc(p.name)}</span><span class="mini-state" style="background:${color}"></span></div>
+      return `<div class="project-item ${last && last.id === S.taskId ? 'active' : ''}" data-tid="${last ? last.id : ''}" data-pid="${p.id}">
+        <div class="pi-name"><span>${esc(p.name)}</span><span class="pi-name-right"><span class="mini-state" style="background:${color}"></span><button class="pi-del" data-del="${p.id}" title="delete">×</button></span></div>
         <div class="pi-domain mono">${esc(p.domain)}</div>
         <div class="pi-sub">${ts.length} ${esc(t('unit.n'))} · ${esc((p.created_at || '').slice(5, 16))}</div></div>`;
     }).join('');
-    el.onclick = e => {
+    el.onclick = async e => {
+      const del = e.target.closest('.pi-del');
+      if (del) {
+        e.stopPropagation();
+        if (!confirm(t('projects.deleteConfirm'))) return;
+        try {
+          await api(`/api/projects/${del.dataset.del}`, {method: 'DELETE'});
+          if (S.taskId && !S.projects.find(p => p.id === +del.dataset.del)) {}
+          await loadState();
+          const alive = (S.tasks || []).some(x => x.id === S.taskId);
+          if (!alive) {
+            S.taskId = (S.tasks || []).length ? S.tasks[0].id : null;
+            $('workspace').classList.toggle('hidden', !S.taskId);
+            $('welcome').classList.toggle('hidden', !!S.taskId);
+            if (S.taskId) await loadTask();
+          }
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
       const it = e.target.closest('.project-item'); if (!it || !it.dataset.tid) return;
       S.taskId = +it.dataset.tid; S.lastLog = 0; $('terminal').innerHTML = '';
       renderProjects(S.projects, S.tasks); loadTask();
@@ -716,6 +774,21 @@
       : `<div class="note-line">${esc(t('company.removedEmpty'))}</div>`}
     </section>
 
+    ${(S.ai && S.ai.configured) ? `<section class="co-section" id="coAiSection">
+      <div class="box-head"><span>${esc(t('co.ai.title'))}</span><span class="box-sub">${esc(t('co.ai.model'))}: ${esc(S.ai.model)}</span></div>
+      <div class="ai-controls">
+        <label class="auth-check"><input type="checkbox" id="coAiEnabled" ${Number(co.ai_enabled) ? 'checked' : ''}><span>${esc(t('co.ai.enable'))}</span></label>
+        <select id="coAiInterval" class="input ai-interval">
+          ${[6, 12, 24, 72, 168].map(h => `<option value="${h}" ${Number(co.ai_interval_hours) === h ? 'selected' : ''}>${esc(t('co.ai.every').replace('{h}', h))}</option>`).join('')}
+        </select>
+        <button class="btn-primary small" data-act="ai-save">${esc(t('co.ai.confirm'))}</button>
+        <button class="btn-ghost" data-act="ai-run">${esc(t('co.ai.run'))}</button>
+      </div>
+      <div class="ai-meta">${co.ai_last_run ? esc(t('co.ai.last') + ': ' + co.ai_last_run) : esc(t('co.ai.never'))}</div>
+      ${(d.ai_reports || []).length ? `<div class="ai-report"><div class="ai-report-meta">${esc((d.ai_reports[0].created_at || ''))} · ${esc(d.ai_reports[0].model || '')} · ${esc(t('co.ai.trigger.' + (d.ai_reports[0].trigger || 'manual')))}</div><div class="ai-report-body">${mdLite(d.ai_reports[0].content || '')}</div></div>` : ''}
+    </section>`
+    : `<section class="co-section"><div class="box-head"><span>${esc(t('co.ai.title'))}</span><span class="box-sub">${esc(t('co.ai.unconfigured'))}</span></div><div class="note-line">${esc(t('co.ai.needConfig'))}</div></section>`}
+
     <section class="co-section co-settings">
       <div>
         <label class="field-label">${esc(t('company.domains'))}</label>
@@ -795,6 +868,21 @@
         await api(`/api/companies/${S.coId}/config`, {method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({domains: val})});
         toast(t('company.saved')); S.coSig = ''; await loadCompanies(true); await loadCoDetail();
+      } else if (act === 'ai-save') {
+        const on = !!($('coAiEnabled') && $('coAiEnabled').checked);
+        const h = +($('coAiInterval') ? $('coAiInterval').value : 24) || 24;
+        await api(`/api/companies/${S.coId}/ai`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({enabled: on, interval_hours: h})});
+        toast(t('company.saved')); S.coSig = ''; await loadCompanies(true); await loadCoDetail();
+      } else if (act === 'ai-run') {
+        b.disabled = true;
+        toast(t('co.ai.running'));
+        try {
+          await api(`/api/companies/${S.coId}/ai/run`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({lang: LANG})});
+          toast(t('co.ai.done'));
+        } catch (err) { toast(t('co.ai.failed') + err.message, true); }
+        S.coSig = ''; await loadCompanies(true); await loadCoDetail();
       } else if (act === 'delete') {
         if (!confirm(t('company.deleteConfirm'))) return;
         await api(`/api/companies/${S.coId}`, {method: 'DELETE'});
@@ -803,6 +891,57 @@
         await loadCompanies();
       }
     } catch (err) { toast(err.message, true); }
+  }
+
+  /* ------------------------------ AI settings ------------------------------ */
+  async function loadSettings() {
+    const j = await api('/api/settings');
+    S.ai = j.ai || null; S.providers = j.providers || [];
+    renderSettings();
+    if (S.coDetail) { S.coSig = ''; renderCoDetail(true); }
+  }
+
+  function renderSettings() {
+    const sel = $('aiProvider'); if (!sel) return;
+    const cur = (S.ai && S.ai.provider) || 'openai';
+    sel.innerHTML = (S.providers || []).map(pr => `<option value="${esc(pr.id)}" ${pr.id === cur ? 'selected' : ''}>${esc(pr.label)}</option>`).join('');
+    $('aiBase').value = (S.ai && S.ai.base_url) || '';
+    $('aiModel').value = (S.ai && S.ai.model) || '';
+    $('aiKey').value = '';
+    $('aiKey').placeholder = (S.ai && S.ai.has_key) ? '•••••••• (saved)' : 'sk-…';
+    $('aiStatus').textContent = (S.ai && S.ai.configured)
+      ? t('settings.statusOn') + S.ai.provider + ' · ' + S.ai.model
+      : t('settings.statusOff');
+  }
+
+  async function saveSettings() {
+    try {
+      const body = {provider: $('aiProvider').value, base_url: $('aiBase').value.trim(),
+        model: $('aiModel').value.trim(), api_key: $('aiKey').value.trim()};
+      await api('/api/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+      toast(t('settings.saved'));
+      await loadSettings();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  async function testAI() {
+    const btn = $('aiTestBtn'); btn.disabled = true;
+    try {
+      const j = await api('/api/settings/test', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+      toast(t('settings.tested') + (j.reply || 'OK'));
+    } catch (e) { toast(e.message, true); }
+    finally { btn.disabled = false; }
+  }
+
+  // tiny Markdown renderer for AI reports: headings, bold, bullet lists, line breaks
+  function mdLite(src) {
+    const esc2 = esc(String(src || ''));
+    return esc2.split('\n').map(ln => {
+      let s2 = ln.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+      if (/^#{1,4}\s+/.test(ln)) return '<h4>' + s2.replace(/^#{1,4}\s+/, '') + '</h4>';
+      if (/^[-*]\s+/.test(ln)) return '· ' + s2.replace(/^[-*]\s+/, '');
+      return s2;
+    }).join('\n');
   }
 
   init();

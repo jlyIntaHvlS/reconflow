@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "engine"))
 
 import db  # noqa: E402
 import company  # noqa: E402
+import ai  # noqa: E402
 from orchestrator import MANAGER, STAGES  # noqa: E402
 from common import PROFILES, normalize_domain, tools_report, valid_domain  # noqa: E402
 
@@ -133,6 +134,10 @@ class Handler(BaseHTTPRequestHandler):
                              "actions": s.get("actions", [])} for s in STAGES],
                 "active": [t["id"] for t in db.get_tasks() if t["status"] in ("queued", "running")],
             })
+        if path == "/api/settings":
+            cfg = ai.public_config()
+            cfg.pop("providers", None)
+            return self._json({"ai": cfg, "providers": ai.public_config()["providers"]})
         if path == "/api/companies":
             return self._json({"companies": company.list_companies()})
         if path.startswith("/api/companies/"):
@@ -228,6 +233,21 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     res["scan_error"] = str(e)
             return self._json(res, 201)
+        if path == "/api/settings":
+            try:
+                cfg = ai.save_config(b.get("provider", ""), b.get("base_url", ""), b.get("model", ""),
+                                     b.get("api_key"))
+            except Exception as e:
+                return self._err(str(e), 400)
+            return self._json({"ai": cfg, "ok": True})
+        if path == "/api/settings/test":
+            try:
+                return self._json({"ok": True, "reply": ai.test_connection()})
+            except Exception as e:
+                return self._err(str(e), 400)
+        if path == "/api/settings/clear-key":
+            ai.clear_key()
+            return self._json({"ok": True})
         if path.startswith("/api/companies/"):
             parts = path.strip("/").split("/")
             try:
@@ -248,6 +268,20 @@ class Handler(BaseHTTPRequestHandler):
                                            domains=b.get("domains") if "domains" in b else None,
                                            profile=b.get("profile") if b.get("profile") is not None else None,
                                            interval_hours=b.get("interval_hours") if "interval_hours" in b else None)
+                except Exception as e:
+                    return self._err(str(e), 400)
+                return self._json(company.detail(cid))
+            if action == "ai" and len(parts) > 4 and parts[4] == "run":
+                try:
+                    if not ai.public_config().get("configured"):
+                        return self._err("请先在设置中配置 AI 模型", 400)
+                    rep = ai.run_company_report(cid, "manual", lang=b.get("lang") or "en")
+                    return self._json({"report": rep, "detail": company.detail(cid)})
+                except Exception as e:
+                    return self._err(str(e), 400)
+            if action == "ai":
+                try:
+                    company.set_ai(cid, bool(b.get("enabled")), b.get("interval_hours", 0))
                 except Exception as e:
                     return self._err(str(e), 400)
                 return self._json(company.detail(cid))

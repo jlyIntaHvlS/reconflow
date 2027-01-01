@@ -24,6 +24,7 @@ Every launcher only needs Python 3.9+: it starts `app/server.py 8848` in the bac
 1. In the sidebar enter a **project name** and **target domain**, pick a profile, tick **authorization confirmation**, then click **Start scan**.
 2. The main area shows the 8-stage pipeline, live scan logs, asset and risk statistics. When done, open the HTML report or download Markdown / JSON on the **Report** tab.
 3. Click any stage card or stat card to jump to its filtered list; every finding row shows its solution inline.
+4. Open **Settings** to connect an AI provider (OpenAI, DeepSeek, Qwen/DashScope, Zhipu, Moonshot, OpenRouter, Ollama or any OpenAI-compatible endpoint). On the **Company assets** page, enable **Periodic AI inspection** (6h / 12h / 24h / 72h / weekly) and confirm — the model writes a short inspection report from each company's inventory, scan delta and findings. Projects in the sidebar can be deleted with the × button.
 
 Manual start without any launcher: `python3 app/server.py 8848` (port can be changed; auto-increments if busy). The service listens on `127.0.0.1` only.
 

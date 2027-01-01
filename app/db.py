@@ -90,6 +90,11 @@ CREATE TABLE IF NOT EXISTS stage_actions (
 CREATE TABLE IF NOT EXISTS company_changes (
   id INTEGER PRIMARY KEY AUTOINCREMENT, company_id INTEGER NOT NULL, scan_id INTEGER NOT NULL,
   change TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, ts TEXT);
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY, value TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS ai_reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, company_id INTEGER NOT NULL, created_at TEXT,
+  provider TEXT DEFAULT '', model TEXT DEFAULT '', trigger TEXT DEFAULT 'manual', content TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS idx_assets_task ON assets(task_id);
 CREATE INDEX IF NOT EXISTS idx_vulns_task ON vulns(task_id);
 CREATE INDEX IF NOT EXISTS idx_logs_task ON logs(task_id);
@@ -107,6 +112,11 @@ def init():
             c.execute("ALTER TABLE projects ADD COLUMN company_id INTEGER DEFAULT 0")
         c.execute("UPDATE projects SET profile='standard' WHERE profile='hw'")
         c.execute("UPDATE tasks SET profile='standard' WHERE profile='hw'")
+        ccols = [r["name"] for r in c.execute("PRAGMA table_info(companies)")]
+        for col, ddl in (("ai_enabled", "INTEGER DEFAULT 0"), ("ai_interval_hours", "INTEGER DEFAULT 0"),
+                         ("ai_last_run", "TEXT DEFAULT ''")):
+            if col not in ccols:
+                c.execute(f"ALTER TABLE companies ADD COLUMN {col} {ddl}")
 
 
 # ---------------------------------------------------------------- 项目 / 任务
@@ -389,3 +399,16 @@ def delete_project(pid):
     for wd in workdirs:
         _rm_workdir(wd)
     return ids
+
+
+# ---------------------------------------------------------------- 设置 / AI
+def get_setting(key, default=""):
+    with conn() as c:
+        r = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return r["value"] if r else default
+
+
+def set_setting(key, value):
+    with _lock, conn() as c:
+        c.execute("INSERT INTO settings(key,value) VALUES(?,?) "
+                  "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(value)))

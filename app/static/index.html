@@ -23,6 +23,7 @@
     <nav class="nav" id="mainNav">
       <button class="nav-btn active" data-view="scan" data-i18n="nav.scan">Single scan</button>
       <button class="nav-btn" data-view="companies" data-i18n="nav.companies">Company assets</button>
+      <button class="nav-btn" data-view="settings" data-i18n="nav.settings">Settings</button>
     </nav>
     <div class="top-right">
       <span class="pill" id="toolsPill"></span>
@@ -219,6 +220,30 @@
           <h2 data-i18n="company.empty">Add a company to track its assets over time</h2>
         </div>
         <div id="coDetail" class="hidden"></div>
+      </main>
+    </div>
+
+    <!-- ===================== settings ===================== -->
+    <div id="view-settings" class="view hidden">
+      <main class="main settings-main">
+        <h1 class="page-title" data-i18n="settings.title">AI settings</h1>
+        <p class="page-sub" data-i18n="settings.sub">Connect a model provider to run AI inspection on company assets.</p>
+        <section class="section">
+          <label class="field-label" data-i18n="settings.provider">Provider</label>
+          <select id="aiProvider" class="input"></select>
+          <label class="field-label" data-i18n="settings.base">Base URL</label>
+          <input id="aiBase" class="input mono" placeholder="https://api.openai.com/v1" spellcheck="false" autocomplete="off">
+          <label class="field-label" data-i18n="settings.model">Model</label>
+          <input id="aiModel" class="input mono" placeholder="gpt-4o-mini" spellcheck="false" autocomplete="off">
+          <label class="field-label" data-i18n="settings.key">API Key</label>
+          <input id="aiKey" class="input mono" type="password" placeholder="sk-…" autocomplete="off">
+          <div class="ai-status" id="aiStatus"></div>
+          <div class="settings-actions">
+            <button class="btn-primary small" id="aiSaveBtn" data-i18n="settings.save">Save</button>
+            <button class="btn-ghost" id="aiTestBtn" data-i18n="settings.test">Test connection</button>
+            <button class="btn-ghost danger" id="aiClearBtn" data-i18n="settings.clear">Clear key</button>
+          </div>
+        </section>
       </main>
     </div>
   </div>

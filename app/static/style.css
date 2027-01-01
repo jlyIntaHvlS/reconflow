@@ -271,3 +271,22 @@ tr.row-gone .t-mono{color:var(--muted);text-decoration:line-through}
 .sa-empty{padding:4px 2px;font-size:11.5px;color:var(--muted)}
 .stage-node.open{border-color:var(--accent)}
 @media(max-width:720px){.sa-list{grid-template-columns:1fr}.sa-tool{max-width:38%}}
+
+/* settings + AI */
+.settings-main{max-width:560px}
+.page-title{font-size:20px;margin:0 0 4px}
+.page-sub{color:var(--muted);font-size:12px;margin:0 0 20px}
+select.input{height:34px;padding:0 6px}
+.settings-actions{display:flex;gap:8px;margin-top:16px}
+.ai-status{font-size:11.5px;color:var(--text2);margin-top:12px;min-height:16px}
+.ai-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ai-controls .auth-check{margin:0}
+.ai-interval{width:132px;height:30px;font-size:11.5px}
+.ai-meta{font-size:11px;color:var(--muted);margin-top:8px}
+.ai-report{margin-top:12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);padding:12px 14px}
+.ai-report-meta{font-size:10.5px;color:var(--muted);margin-bottom:6px}
+.ai-report-body{font-size:12px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.ai-report-body h4{margin:10px 0 3px;font-size:12.5px}
+.pi-name-right{display:flex;align-items:center;gap:4px}
+.pi-del{margin-left:6px;border:none;background:none;color:var(--muted);font-size:13px;line-height:1;cursor:pointer;padding:0 2px}
+.pi-del:hover{color:var(--red)}

@@ -111,6 +111,24 @@ def update_company(cid, name=None, domains=None, profile=None, interval_hours=No
     return get_company(cid)
 
 
+def set_ai(cid, enabled, interval_hours=0):
+    """Enable/disable the AI periodic inspection for a company."""
+    co = get_company(cid)
+    if not co:
+        raise ValueError("公司不存在")
+    try:
+        hours = int(interval_hours or 0)
+    except (TypeError, ValueError):
+        hours = 0
+    hours = max(1, min(hours, 24 * 30)) if enabled else 0
+    if enabled and not hours:
+        hours = 24
+    with db._lock, db.conn() as c:
+        c.execute("UPDATE companies SET ai_enabled=?, ai_interval_hours=? WHERE id=?",
+                  (1 if enabled else 0, hours, int(cid)))
+    return get_company(cid)
+
+
 def delete_company(cid):
     with db._lock, db.conn() as c:
         for t in ("company_changes", "company_assets", "company_scans", "company_domains"):
@@ -171,7 +189,18 @@ def detail(cid):
             "company": co, "domains": co["domains"], "scans": scans,
             "latest_changes": {"added": added, "removed": removed},
             "assets": assets,
+            "ai_reports": _ai_reports(int(cid)),
         }
+
+
+def _ai_reports(cid, limit=5):
+    try:
+        with db.conn() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT id,created_at,provider,model,trigger,content FROM ai_reports "
+                "WHERE company_id=? ORDER BY id DESC LIMIT ?", (int(cid), int(limit))).fetchall()]
+    except Exception:
+        return []
 
 
 # ---------------------------------------------------------------- scan
@@ -317,13 +346,31 @@ def _due(co):
     return delta >= timedelta(hours=int(co.get("interval_hours") or 0))
 
 
+def _ai_due(co):
+    if not co.get("ai_enabled") or not co.get("ai_interval_hours"):
+        return False
+    stamp = co.get("ai_last_run") or ""
+    if not stamp:
+        return True
+    try:
+        delta = datetime.now() - datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S")
+    except Exception:
+        return True
+    return delta >= timedelta(hours=int(co.get("ai_interval_hours") or 0))
+
+
 def tick():
     for co in list_companies():
-        if not co.get("interval_hours") or not co.get("authorized"):
-            continue
-        if _due(co):
+        if co.get("interval_hours") and co.get("authorized") and _due(co):
             try:
                 start_scan(co["id"])
+            except Exception:
+                pass
+        if _ai_due(co):
+            try:
+                import ai
+                if ai.public_config().get("configured"):
+                    ai.run_company_report(co["id"], "schedule")
             except Exception:
                 pass
 
