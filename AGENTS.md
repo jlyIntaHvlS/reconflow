@@ -68,7 +68,7 @@ The interface must pass all 17 checks. Treat each one as a defect if violated.
 ## 4. Before you commit
 
 1. `node --check app/static/app.js` and `python3 -m py_compile app/*.py engine/*.py stages/*.py`.
-2. Start the platform (`python3 app/server.py 8848` or double-click `启动平台.command`) and load the page:
+2. Start the platform (double-click `~/Applications/ReconFlow.app`, `reconflow open`, or `python3 app/server.py 8848`) and load the page:
    default language must be English, 中文 toggle must work, no console errors.
 3. Run the 17-point checklist against any UI change.
 4. Keep commits scoped and describe the change in one line.

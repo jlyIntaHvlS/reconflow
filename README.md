@@ -11,11 +11,13 @@ Everything is pure Python (zero third-party dependencies): external tools enhanc
 
 ## 1. Quick start
 
-1. Double-click `启动平台.command` (macOS). Once the terminal prints the startup line, the browser opens `http://127.0.0.1:8848/`.
+1. macOS: run `bash scripts/install-macos-launcher.sh` once. It installs `~/Applications/ReconFlow.app`, a launchd user agent (`com.reconflow.platform`, starts at login, restarts on crash) and the `reconflow` CLI (`reconflow open|start|stop|restart|status|logs`). After that just double-click **ReconFlow.app** (or `reconflow open`).
+   macOS asks once for permission to read the project folder under Documents — click **Allow** (or add ReconFlow.app under System Settings → Privacy & Security → Full Disk Access).
 2. In the sidebar enter a **project name** and **target domain**, pick a profile, tick **authorization confirmation**, then click **Start scan**.
-3. The main area shows the 7-stage pipeline, live scan logs, asset and risk statistics. When done, open the HTML report or download Markdown / JSON on the **Report** tab.
+3. The main area shows the 8-stage pipeline, live scan logs, asset and risk statistics. When done, open the HTML report or download Markdown / JSON on the **Report** tab.
+4. Click any stage card or stat card to jump to its filtered list; every finding row shows its solution inline.
 
-CLI equivalent: `python3 app/server.py 8848` (port can be changed; auto-increments if busy). The service listens on `127.0.0.1` only.
+Manual start without the app: `python3 app/server.py 8848` (port can be changed; auto-increments if busy). The service listens on `127.0.0.1` only.
 
 ### Profiles
 
