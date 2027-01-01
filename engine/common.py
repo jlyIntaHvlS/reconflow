@@ -92,26 +92,47 @@ def workfile(work: str, name: str) -> Path:
     return p
 
 
+# All stage data lives in SQLite (table stage_data), keyed by "<task workdir name>:<file name>".
+# SQLite is bundled with Python on macOS / Windows / Linux, so the same code path works everywhere.
+_DATA_DB = os.environ.get("RECONFLOW_DB") or str(Path(__file__).resolve().parent.parent / "data" / "reconflow.db")
+
+
+def _data_key(work: str, name: str) -> str:
+    return f"{Path(work).name}:{name}"
+
+
+def _data_conn():
+    import sqlite3
+    Path(_DATA_DB).parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(_DATA_DB, timeout=30)
+    con.execute("PRAGMA busy_timeout=30000")
+    con.execute("CREATE TABLE IF NOT EXISTS stage_data (k TEXT PRIMARY KEY, v TEXT)")
+    return con
+
+
 def load_data(work: str, name: str, default=None):
-    p = workfile(work, name)
-    if not p.exists():
-        return default if default is not None else []
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        con = _data_conn()
+        try:
+            r = con.execute("SELECT v FROM stage_data WHERE k=?", (_data_key(work, name),)).fetchone()
+        finally:
+            con.close()
+        if r is None:
+            return default if default is not None else []
+        return json.loads(r[0])
     except Exception:
         return default if default is not None else []
 
 
 def save_data(work: str, name: str, obj) -> None:
-    p = workfile(work, name)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(p.suffix + ".tmp")
-    data = json.dumps(obj, ensure_ascii=False, indent=1)
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, p)
+    val = json.dumps(obj, ensure_ascii=False)
+    con = _data_conn()
+    try:
+        with con:
+            con.execute("INSERT INTO stage_data(k,v) VALUES(?,?) "
+                        "ON CONFLICT(k) DO UPDATE SET v=excluded.v", (_data_key(work, name), val))
+    finally:
+        con.close()
 
 
 def append_data(work: str, name: str, rows: list) -> list:

@@ -156,7 +156,15 @@ if cfg["bruteforce"]:
         ips = resolve_v4(d, timeout=1.6)
         return (d, ips) if ips else None
 
-    results = parallel(job, candidates, workers=cfg["workers"], limiter=common.RateLimiter(min(cfg["rps"], 60)))
+    if a.feat("py_engine"):
+        import asyncio
+        import async_scan
+        pyr = asyncio.run(async_scan.dns_brute(root, words, rps=min(cfg["rps"], 40), workers=cfg["workers"]))
+        results = [(r["domain"], (r["domain"], r["ips"])) for r in pyr]
+        action("DNS 字典爆破", "Python asyncio", "done", f"解析出 {len(pyr)} 个子域")
+    else:
+        results = parallel(job, candidates, workers=cfg["workers"], limiter=common.RateLimiter(min(cfg["rps"], 60)))
+        action("DNS 字典爆破", "内置线程池", "done", f"候选 {len(candidates)} 条")
     baseline = set(wc_ips) if wildcard else set()
     n = 0
     for it, res in results:

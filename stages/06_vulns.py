@@ -52,10 +52,43 @@ if not ctx["alive"]:
                          "body": r["body"], "title": r["title"], "server": r["server"],
                          "tech": detect(r), "methods_allow": ""}]
         log("warn", "上游存活结果为空，已对根域补充基础检测")
+# 若存活列表为空，再用端口扫描得到的非标准 Web 端口补全 alive（例如 http://host:8080）
+if not ctx["alive"]:
+    from common import http_fetch as _hf
+    from fingerprint import detect as _detect
+    _hosts = load_data(work, "hosts.json", [])
+    _names = {h.get("host") for h in _hosts if h.get("host")} | {root}
+    for _p in ports:
+        _port = int(_p.get("port", 0) or 0)
+        _h = _p.get("host", "")
+        if _port in (80, 443, 8000, 8080, 8081, 8088, 8443, 8888, 9000) and _h in _names:
+            _scheme = "https" if _port in (443, 8443) else "http"
+            _u = f"{_scheme}://{_h}:{_port}"
+            _r = _hf(_u, timeout=cfg["timeout"])
+            if _r["ok"] and _r["status"]:
+                ctx["alive"].append({"url": _r["url"], "status": _r["status"], "headers": _r["headers"],
+                                     "body": _r["body"], "title": _r["title"], "server": _r["server"],
+                                     "tech": _detect(_r), "methods_allow": ""})
+    if ctx["alive"]:
+        log("ok", f"用端口扫描结果补全存活 Web 记录 {len(ctx['alive'])} 条")
 vulns = evaluate(ctx)
 log("ok", f"内置规则引擎产出 {len(vulns)} 条风险项")
 action("漏洞规则引擎", "内置规则", "done", f"{len(vulns)} 条风险项")
 progress("vulns", 50, "特征规则匹配完成")
+
+# ---------------------------------------------------------------- Python 扩展检查（CORS / 开放重定向 / 可选默认口令）
+try:
+    import extra_checks
+    _urls = sorted({r["url"] for r in ctx["alive"] if r.get("url")})[:8]
+    ex = extra_checks.check_cors(_urls, timeout=cfg["timeout"]) + extra_checks.check_open_redirect(_urls, timeout=cfg["timeout"])
+    if a.feat("creds") and _urls:
+        ex += extra_checks.check_default_creds([u.rstrip("/") for u in _urls[:4]], timeout=cfg["timeout"])
+    if ex:
+        vulns += ex
+    log("ok", f"Python 扩展检查（CORS/开放重定向" + ("/默认口令" if a.feat("creds") else "") + f"）发现 {len(ex)} 条")
+    action("扩展 Web 检查", "Python 内置检查", "done", f"{len(ex)} 条")
+except Exception as e:
+    log("warn", f"扩展检查异常：{str(e)[:100]}")
 
 # ---------------------------------------------------------------- nuclei 模板增强
 nuclei_hits = 0

@@ -62,14 +62,38 @@ if a.profile == "deep":
             scheme = "https" if port in (443, 8443) else "http"
             ip_bases.append(f"{scheme}://{host}:{port}")
 bases = list(base_map.values())[:8 if a.profile != "quick" else 4] + ip_bases[:2]
+# 非标准 Web 端口（来自端口扫描、且属于范围内主机名）也作为探测基点，例如 http://host:8080
+_hosts = load_data(work, "hosts.json", [])
+host_names = {h.get("host") for h in _hosts if h.get("host")} | {root}
+# 仅对根域 + 最多 3 个主机补充非标准 Web 端口基点（防止泛解析出大量子域把请求数放大）
+_prefer = ([root] if root in host_names else []) + [h for h in sorted(host_names) if h != root][:3]
+for p in ports:
+    port = int(p.get("port", 0) or 0)
+    h = p.get("host", "")
+    if port in web_ports and port not in (80, 443) and h in _prefer:
+        scheme = "https" if port == 8443 else "http"
+        u = f"{scheme}://{h}:{port}"
+        if u not in bases:
+            bases.append(u)
 if not bases:
     bases = [f"https://{root}"]
 log("info", f"{len(bases)} 个探测基点 × {len(paths)} 条路径")
 
 results = []
 ffuf_done = False
+py_done = False
+# ---------------------------------------------------------------- pure-Python asyncio engine (default)
+if a.feat("py_engine"):
+    py_done = True
+    import asyncio
+    import async_scan
+    results = asyncio.run(async_scan.dir_fuzz(
+        bases, paths, rps=min(float(cfg["rps"]), 12.0), timeout=cfg["timeout"],
+        progress=lambda f: progress("paths", 8 + 70 * f, "asyncio 路径探测中")))
+    log("ok", f"Python asyncio 路径探测命中 {len(results)} 条")
+    action("路径探测", "Python asyncio", "done", f"{len(bases)} 个基点，命中 {len(results)} 条")
 # ---------------------------------------------------------------- ffuf
-if tool("ffuf") and a.profile != "quick":
+if not py_done and tool("ffuf") and a.profile != "quick":
     ffuf_done = True
     for i, b in enumerate(bases):
         out_file = str(Path(work) / f".ffuf.{i}.json")
@@ -118,13 +142,13 @@ if tool("ffuf") and a.profile != "quick":
     action("软 404 基线过滤", "内置过滤", "done", f"过滤 {before - len(results)} 条噪声")
     if before - len(results):
         log("info", f"过滤 WAF 统一响应 / 软 404 噪声 {before - len(results)} 条，保留有效命中 {len(results)} 条")
-else:
+elif not py_done:
     log("info", "使用内置并发 HTTP 路径探测")
     action("路径探测", "ffuf", "skipped", "工具不可用或快速档位跳过")
 
 # ---------------------------------------------------------------- 内置兜底
 # ffuf 不可用、执行失败或零命中时都回退内置并发探测，避免单个外部工具故障导致阶段空跑。
-if not results:
+if not results and not py_done:
     if ffuf_done:
         log("warn", "ffuf 无有效命中，回退内置 HTTP 路径探测")
     action("路径探测兜底", "内置 HTTP 客户端", "done", f"{len(bases)} 个基点 × {len(paths)} 条路径")

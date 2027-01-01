@@ -114,11 +114,16 @@ class ScanManager:
         db.set_stage(tid, "scope", "授权与范围校验", "running")
         db.add_log(tid, "ok", f"授权确认：项目「{project['name']}」已声明对 {domain} 拥有书面授权")
         db.add_log(tid, "info", f"范围锁定：仅允许 {domain} 及其子域；默认拒绝内网/回环地址与无关域名")
-        (workdir / "task.json").write_text(json.dumps({
+        task_doc = {
             "project": project["name"], "root": domain, "profile": profile,
             "started_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "task_id": tid, "authorized": True,
-        }, ensure_ascii=False, indent=1), encoding="utf-8")
+        }
+        (workdir / "task.json").write_text(json.dumps(task_doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        try:
+            db.set_stage_data(workdir.name, "task.json", task_doc)
+        except Exception:
+            pass
         tools = tools_report()
         (workdir / "tools.json").write_text(json.dumps(tools, ensure_ascii=False, indent=1), encoding="utf-8")
         db.add_log(tid, "info", "可用外部工具：" + (", ".join(k for k, v in tools.items() if v) or "无（内置引擎兜底）"))
@@ -150,7 +155,7 @@ class ScanManager:
         else:
             # 汇总来自报告阶段的结构化摘要
             try:
-                summary = json.loads((workdir / "summary.json").read_text(encoding="utf-8"))
+                summary = db.get_stage_data(workdir.name, "summary.json", {})
                 stats["summary"] = summary
             except Exception:
                 pass

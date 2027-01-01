@@ -151,3 +151,9 @@ When the `yak` engine is installed, the Yakit stage (stage 7) calls `yak/50_vuln
 ## 6. UI language
 
 The interface defaults to **English**; use the `中文` / `EN` button in the top-right corner to switch (the choice is remembered in `localStorage` under `rf-lang`).
+
+## 8. Python-only engine, SQLite storage and the local lab
+
+- **All scanning / brute force / pentest checks are pure Python** (`engine/async_scan.py`, `engine/extra_checks.py`). They use asyncio with a global token-bucket rate limiter (plus jitter), per-host concurrency caps and soft-404 baselining, so a scan stays polite and does not get the scanner IP banned. External binaries (nmap/naabu/httpx/ffuf/nuclei) are optional; the "Python asyncio engine" feature switch is on by default.
+- **All stage results are stored in SQLite** (`data/reconflow.db`, table `stage_data`), so the platform behaves the same on macOS, Windows and Linux; only rendered reports stay on disk under `output/`.
+- **Local vulnerable lab** for practice: `python3 lab/vuln_lab.py --port 8081` (binds 127.0.0.1 only) then scan `lvh.me` — it exposes `.git`, `.env`, backups, actuator/heapdump, WEB-INF, phpinfo, CORS reflection, open redirect and a default `admin/admin` login.

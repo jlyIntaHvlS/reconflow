@@ -40,7 +40,7 @@ log("info", f"构造 {len(urls)} 个探测 URL（https/http 双协议）")
 
 # ---------------------------------------------------------------- httpx 快速筛选
 httpx_hits = {}
-if tool("httpx"):
+if tool("httpx") and not a.feat("py_engine"):
     log("info", "调用 httpx 批量存活探测")
     out_file = str(Path(work) / "httpx.jsonl")
     cmd = ["httpx", "-l", str(Path(work) / "probe_urls.txt"), "-silent", "-json",

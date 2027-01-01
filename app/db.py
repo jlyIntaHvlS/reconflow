@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS stage_actions (
 CREATE TABLE IF NOT EXISTS company_changes (
   id INTEGER PRIMARY KEY AUTOINCREMENT, company_id INTEGER NOT NULL, scan_id INTEGER NOT NULL,
   change TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, ts TEXT);
+CREATE TABLE IF NOT EXISTS stage_data (
+  k TEXT PRIMARY KEY, v TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY, value TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS ai_reports (
@@ -423,7 +425,7 @@ def set_setting(key, value):
 
 
 FEATURE_DEFAULTS = {"sub_passive": 1, "sub_brute": 1, "ports": 1, "paths": 1,
-                    "vulns": 1, "nuclei": 1, "yakit": 1}
+                    "vulns": 1, "nuclei": 1, "yakit": 1, "py_engine": 1, "creds": 0}
 
 
 def get_features():
@@ -451,3 +453,20 @@ def recover_orphans():
                   "WHERE status IN ('queued','running')", (now(),))
         c.execute("UPDATE stage_runs SET status='failed', finished_at=? WHERE status='running'", (now(),))
         c.execute("UPDATE company_scans SET status='cancelled', finished_at=? WHERE status='running'", (now(),))
+
+
+def get_stage_data(work_key, name, default=None):
+    """Read stage data written by engine/common.save_data (SQLite-backed)."""
+    try:
+        with conn() as c:
+            r = c.execute("SELECT v FROM stage_data WHERE k=?", (f"{work_key}:{name}",)).fetchone()
+        return json.loads(r["v"]) if r else (default if default is not None else [])
+    except Exception:
+        return default if default is not None else []
+
+
+def set_stage_data(work_key, name, obj):
+    with _lock, conn() as c:
+        c.execute("INSERT INTO stage_data(k,v) VALUES(?,?) "
+                  "ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+                  (f"{work_key}:{name}", json.dumps(obj, ensure_ascii=False)))

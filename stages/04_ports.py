@@ -50,8 +50,22 @@ log("info", f"[端口扫描] 启动：{len(targets)} 个目标 × {len(ports)} �
 progress("ports", 5, "准备端口集")
 
 rows = []
+use_py = bool(a.feat("py_engine")) and bool(targets)
+# ---------------------------------------------------------------- pure-Python asyncio scanner (default)
+if use_py:
+    import asyncio
+    import async_scan
+    py_rps = min(120.0, max(20.0, cfg["rps"] * 3))
+    log("info", f"[端口扫描] Python asyncio：{len(targets)} 个目标 × {len(ports)} 个端口，全局限速 {py_rps:.0f} req/s")
+    rows += asyncio.run(async_scan.scan_ports(
+        targets, ports, rps=py_rps, timeout=1.6 if a.profile != "deep" else 1.2,
+        progress=lambda f: progress("ports", 10 + 70 * f, "asyncio 端口扫描中")))
+    for r in rows:
+        r["service"] = SERVICE_MAP.get(r["port"], "unknown")
+    log("ok", f"Python asyncio 扫描发现 {len(rows)} 个开放端口")
+    action("端口扫描", "Python asyncio", "done", f"{len(rows)} 个开放端口")
 # ---------------------------------------------------------------- nmap
-if tool("nmap") and targets:
+if not use_py and tool("nmap") and targets:
     log("info", "调用 nmap 进行 TCP 连接扫描与服务探测")
     (Path(work) / "nmap_targets.txt").write_text("\n".join(targets) + "\n", encoding="utf-8")
     rc, out, err = run_tool(["nmap", "-iL", str(Path(work) / "nmap_targets.txt"), "-p", ports_spec,
@@ -73,7 +87,7 @@ if tool("nmap") and targets:
     log("ok", f"nmap 发现 {len(rows)} 个开放端口")
     action("端口扫描", "nmap", "done", f"{len(rows)} 个开放端口")
 # ---------------------------------------------------------------- naabu
-elif tool("naabu") and targets:
+elif not use_py and tool("naabu") and targets:
     log("info", "调用 naabu 端口扫描")
     (Path(work) / "naabu_targets.txt").write_text("\n".join(targets) + "\n", encoding="utf-8")
     # -Pn：跳过主机发现（ICMP 被封的主机也能扫到）；-timeout 单位毫秒
@@ -88,7 +102,7 @@ elif tool("naabu") and targets:
     log("ok", f"naabu 发现 {len(rows)} 个开放端口")
     action("端口扫描", "naabu", "done", f"{len(rows)} 个开放端口")
 # ---------------------------------------------------------------- 内置兜底
-if not rows and targets:
+if not rows and targets and not use_py:
     log("info", "使用内置 TCP 连接扫描（含 banner 抓取）")
     jobs = [(h, p) for h in targets for p in ports]
     workers = min(220, cfg["workers"] * 7)
