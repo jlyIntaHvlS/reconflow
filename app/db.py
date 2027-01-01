@@ -31,11 +31,11 @@ def conn():
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS projects (
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, domain TEXT NOT NULL,
-  description TEXT DEFAULT '', profile TEXT DEFAULT 'hw', authorized INTEGER DEFAULT 1,
-  created_at TEXT NOT NULL);
+  description TEXT DEFAULT '', profile TEXT DEFAULT 'standard', authorized INTEGER DEFAULT 1,
+  company_id INTEGER DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tasks (
   id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, status TEXT DEFAULT 'queued',
-  stage TEXT DEFAULT '', progress REAL DEFAULT 0, profile TEXT DEFAULT 'hw',
+  stage TEXT DEFAULT '', progress REAL DEFAULT 0, profile TEXT DEFAULT 'standard',
   started_at TEXT, finished_at TEXT, stats TEXT DEFAULT '{}', meta TEXT DEFAULT '{}',
   report TEXT DEFAULT '{}', workdir TEXT DEFAULT '', error TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS assets (
@@ -57,6 +57,24 @@ CREATE TABLE IF NOT EXISTS stage_runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER, stage TEXT, label TEXT,
   status TEXT DEFAULT 'pending', progress REAL DEFAULT 0, started_at TEXT, finished_at TEXT,
   counts TEXT DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS companies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, profile TEXT DEFAULT 'standard',
+  interval_hours INTEGER DEFAULT 0, authorized INTEGER DEFAULT 1, created_at TEXT NOT NULL,
+  last_scan_at TEXT DEFAULT '', last_scan_id INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS company_domains (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, company_id INTEGER NOT NULL, domain TEXT NOT NULL,
+  created_at TEXT, UNIQUE(company_id, domain));
+CREATE TABLE IF NOT EXISTS company_scans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, company_id INTEGER NOT NULL, status TEXT DEFAULT 'running',
+  started_at TEXT, finished_at TEXT, added INTEGER DEFAULT 0, removed INTEGER DEFAULT 0,
+  task_ids TEXT DEFAULT '[]');
+CREATE TABLE IF NOT EXISTS company_assets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, company_id INTEGER NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL,
+  state TEXT DEFAULT 'active', first_seen TEXT, last_seen TEXT, gone_at TEXT DEFAULT '',
+  UNIQUE(company_id, kind, value));
+CREATE TABLE IF NOT EXISTS company_changes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, company_id INTEGER NOT NULL, scan_id INTEGER NOT NULL,
+  change TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, ts TEXT);
 CREATE INDEX IF NOT EXISTS idx_assets_task ON assets(task_id);
 CREATE INDEX IF NOT EXISTS idx_vulns_task ON vulns(task_id);
 CREATE INDEX IF NOT EXISTS idx_logs_task ON logs(task_id);
@@ -67,13 +85,19 @@ CREATE INDEX IF NOT EXISTS idx_ports_task ON ports(task_id);
 def init():
     with conn() as c:
         c.executescript(SCHEMA)
+        # 迁移：v2 的档位名 hw → standard；旧库补 company_id 列
+        cols = [r["name"] for r in c.execute("PRAGMA table_info(projects)")]
+        if "company_id" not in cols:
+            c.execute("ALTER TABLE projects ADD COLUMN company_id INTEGER DEFAULT 0")
+        c.execute("UPDATE projects SET profile='standard' WHERE profile='hw'")
+        c.execute("UPDATE tasks SET profile='standard' WHERE profile='hw'")
 
 
 # ---------------------------------------------------------------- 项目 / 任务
-def create_project(name, domain, description="", profile="hw", authorized=1):
+def create_project(name, domain, description="", profile="standard", authorized=1, company_id=0):
     with _lock, conn() as c:
-        cur = c.execute("INSERT INTO projects(name,domain,description,profile,authorized,created_at) VALUES(?,?,?,?,?,?)",
-                        (name, domain, description, profile, authorized, now()))
+        cur = c.execute("INSERT INTO projects(name,domain,description,profile,authorized,company_id,created_at) VALUES(?,?,?,?,?,?,?)",
+                        (name, domain, description, profile, authorized, int(company_id or 0), now()))
         return cur.lastrowid
 
 

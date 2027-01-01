@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""阶段 6 · 漏洞检测与风险评级（内置 HW 规则引擎 + 可选 nuclei 模板增强）。
+"""阶段 6 · 漏洞检测与风险评级（内置规则引擎 + 可选 nuclei 模板增强）。
 
-对应 HW「漏洞扫描 / 渗透测试 / 基线检查 / 弱口令排查入口 / 敏感信息检查」。
+对应「漏洞扫描 / 渗透测试 / 基线检查 / 弱口令排查入口 / 敏感信息检查」。
 输出 vulns.json、summary.json。所有结论均标注「确认 / 疑似」，不做任何利用性攻击。
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ from vuln_rules import evaluate, summarize
 
 a = stage_args()
 root, cfg, work = a.target, a.cfg, a.work
-log("info", "[漏洞检测] 启动 HW 标准规则引擎")
+log("info", "[漏洞检测] 启动内置规则引擎")
 progress("vulns", 5, "装载检测上下文")
 
 alive = load_data(work, "alive.json", [])
@@ -89,7 +89,7 @@ if cfg["nuclei"] and tool("nuclei") and alive:
         log("warn", f"nuclei 结果解析失败：{str(e)[:100]}")
     log("ok", f"nuclei 命中 {nuclei_hits} 条")
 elif cfg["nuclei"]:
-    log("info", "nuclei 未安装，使用内置规则引擎完成全量检测（不影响 HW 检查项覆盖）")
+    log("info", "nuclei 未安装，使用内置规则引擎完成全量检测")
 progress("vulns", 80, "风险分级与去重")
 
 # ---------------------------------------------------------------- 归一化

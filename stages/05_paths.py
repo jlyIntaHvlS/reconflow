@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """阶段 5 · 敏感路径 / 目录探测（ffuf 优先，内置并发 HTTP 兜底 + 软 404 过滤）。
 
-对应 HW「敏感信息清理 / 未授权访问 / 管理后台暴露面」。输出 paths.json。
+对应「敏感信息清理 / 未授权访问 / 管理后台暴露面」。输出 paths.json。
 """
 from __future__ import annotations
 

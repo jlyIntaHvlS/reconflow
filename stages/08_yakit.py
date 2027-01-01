@@ -3,7 +3,7 @@
 
 调用 yak/ 下的 Yakit 原生脚本，把它们的 NDJSON 事件转发成平台事件，
 并合并进 vulns.json / summary.json，使报告与 UI 看到同一份风险数据。
-未安装 Yak 引擎时友好跳过，不影响 HW 检查项闭环。
+未安装 Yak 引擎时友好跳过，不影响检查项闭环。
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ root, cfg, work = a.target, a.cfg, a.work
 
 yak = tool("yak")
 if not yak:
-    log("info", "Yakit 引擎未安装，跳过原生能力增强（不影响 HW 检查项覆盖）")
+    log("info", "Yakit 引擎未安装，跳过原生能力增强")
     stat("yak_enhance", 0, "yakit")
     progress("yakit", 100, "skipped")
     raise SystemExit(0)

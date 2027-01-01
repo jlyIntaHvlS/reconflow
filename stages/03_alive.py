@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """阶段 3 · 存活探测、Web 指纹识别与传输安全核查。
 
-对应 HW「Web 应用资产识别 / 指纹库 / 传输保密性」。输出 alive.json。
+对应「Web 应用资产识别 / 指纹库 / 传输保密性」。输出 alive.json。
 httpx 可用时用于快速批量存活筛选，随后由引擎补齐完整响应头与正文用于规则匹配。
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ resolvable = {h["host"] for h in hosts if h.get("ips")}
 candidates = [s["domain"] for s in subs if s["domain"] in resolvable or s["domain"] == root]
 if root not in candidates:
     candidates.insert(0, root)  # 根域必须进入探测，无论上游 DNS 结果如何
-cap = min(len(candidates), 160 if a.profile == "hw" else (60 if a.profile == "quick" else 320))
+cap = min(len(candidates), 160 if a.profile == "standard" else (60 if a.profile == "quick" else 320))
 candidates = candidates[:cap]
 urls = []
 for d in candidates:

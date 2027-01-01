@@ -385,19 +385,19 @@ def parse_ports(spec: str) -> list:
 # --------------------------------------------------------------------------- 档位
 PROFILES = {
     "quick": {
-        "label": "快速核验", "rps": 25, "workers": 25, "timeout": 4,
+        "label": "快速", "rps": 25, "workers": 25, "timeout": 4,
         "sub_sources": True, "bruteforce": False, "max_subs": 200,
         "ports": "21,22,80,443,445,3306,3389,6379,8080,8443,9200,27017",
         "paths": "top", "nuclei": False, "tls": True, "methods": False,
     },
-    "hw": {
-        "label": "HW 标准", "rps": 30, "workers": 30, "timeout": 5,
+    "standard": {
+        "label": "标准", "rps": 30, "workers": 30, "timeout": 5,
         "sub_sources": True, "bruteforce": True, "max_subs": 800,
         "ports": "21,22,23,25,53,80,110,143,443,445,993,995,1433,1521,2049,2181,2375,3128,3306,3389,5432,5601,5900,5984,6379,7001,7002,8000,8080,8081,8088,8443,8888,9000,9042,9200,9300,11211,27017,61616",
         "paths": "full", "nuclei": True, "tls": True, "methods": True,
     },
     "deep": {
-        "label": "深度摸排", "rps": 20, "workers": 20, "timeout": 7,
+        "label": "深度", "rps": 20, "workers": 20, "timeout": 7,
         "sub_sources": True, "bruteforce": True, "max_subs": 2000,
         "ports": "1-1024,1433,1521,2049,2181,2375,3128,3306,3389,5432,5601,5900,5984,6379,7001,7002,8000,8080,8081,8088,8090,8443,8888,9000,9042,9200,9300,10000,11211,27017,50000,61616",
         "paths": "full", "nuclei": True, "tls": True, "methods": True,
@@ -411,10 +411,12 @@ def stage_args():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
     ap.add_argument("--target", required=True)
-    ap.add_argument("--profile", default="hw", choices=list(PROFILES))
+    ap.add_argument("--profile", default="standard", choices=list(PROFILES) + ["hw"])
     ap.add_argument("--stage", default="")
     ap.add_argument("--task", default="")
     a = ap.parse_args()
+    if a.profile == "hw":  # 旧档位名兼容
+        a.profile = "standard"
     a.cfg = PROFILES[a.profile]
     a.limiter = RateLimiter(a.cfg["rps"])
     Path(a.work).mkdir(parents=True, exist_ok=True)

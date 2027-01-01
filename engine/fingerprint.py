@@ -96,11 +96,11 @@ def detect(resp: dict) -> list:
     return found
 
 
-# 组件版本→已知高危漏洞（HW 重点关注的 Nday / 1day）
+# 组件版本→已知高危漏洞（重点关注的 Nday / 1day）
 # 结构: 组件名: [(cve, 标题, 严重性, 受影响版本判断函数说明, 描述, 修复建议)]
 COMPONENT_CVES = [
     ("Apache HTTP Server", "CVE-2021-41773", "严重", "2.4.49/2.4.50",
-     "Apache HTTP Server 2.4.49/2.4.50 存在路径穿越与 CGI 远程代码执行，HW 期间高频被打点。",
+     "Apache HTTP Server 2.4.49/2.4.50 存在路径穿越与 CGI 远程代码执行，是常见高频打点目标。",
      "升级至 2.4.51 及以上，关闭不必要 CGI 模块，检查 require all denied 配置。",
      {"2.4.49", "2.4.50"}),
     ("nginx", "CVE-2019-20372", "高危", "1.17.x 以下多版本",
@@ -117,13 +117,13 @@ COMPONENT_CVES = [
      "Spring4Shell / Spring Cloud Function SpEL RCE 需结合 JDK9+ 与具体版本验证。",
      "升级 Spring Framework 5.3.18+/5.2.20+，检查 actuator 暴露情况。", set()),
     ("Struts2", "CVE-2017-5638 / S2-045 系列", "严重", "Struts 2.3.x / 2.5.x",
-     "Struts2 OGNL 表达式注入历史上多次出现远程代码执行，护网高频利用点。",
+     "Struts2 OGNL 表达式注入历史上多次出现远程代码执行，是常见高频利用点。",
      "升级至最新 Struts 2.5.x 安全版本，部署 WAF 虚拟补丁。", set()),
     ("ThinkPHP", "ThinkPHP 5.x RCE 系列", "严重", "5.0.x / 5.1.x",
      "ThinkPHP 5.x 存在多处 invokefunction 远程代码执行利用链。",
      "升级至官方安全版本，禁用危险方法调用，增加 WAF 规则。", set()),
     ("WebLogic", "CVE-2020-14882 / T3 反序列化系列", "严重", "10.3.6 / 12.x",
-     "WebLogic 控制台未授权绕过 + T3/IIOP 反序列化 RCE，HW 重点目标。",
+     "WebLogic 控制台未授权绕过 + T3/IIOP 反序列化 RCE，是重点目标。",
      "安装最新 PSU 补丁，禁用 T3 协议或限制访问来源，收敛 console 暴露。", set()),
     ("JBoss/WildFly", "CVE-2017-12149 反序列化", "严重", "JBoss AS 5.x/6.x",
      "JBoss HttpInvoker 反序列化导致远程代码执行。",
@@ -135,13 +135,13 @@ COMPONENT_CVES = [
      "Jenkins 未开启认证时可直接执行 Groovy 脚本获取服务器权限。",
      "启用安全域与授权策略，禁止匿名访问，收敛到内网。", set()),
     ("Confluence", "CVE-2022-26134 OGNL RCE", "严重", "Confluence Server/DC 特定版本",
-     "OGNL 注入远程代码执行，护网高频 0day 利用点。",
+     "OGNL 注入远程代码执行，是常见 0day 利用点。",
      "升级至官方修复版本，限制 / 路径访问。", set()),
     ("Exchange/OWA", "CVE-2021-26855 ProxyLogon 系列", "严重", "Exchange 2013/2016/2019",
      "ProxyLogon SSRF + 任意文件写入可导致邮件服务器完全失陷。",
      "安装微软应急补丁，排查 IOC，限制 OWA 对外暴露。", set()),
     ("泛微 OA", "泛微 E-Cology 历史 RCE/SQL 注入系列", "高危", "多个版本",
-     "泛微 OA 存在多个历史高危漏洞与默认接口未授权访问，HW 重点排查对象。",
+     "泛微 OA 存在多个历史高危漏洞与默认接口未授权访问，是重点排查对象。",
      "升级至官方最新补丁版本，收敛 /weaver 相关接口。", set()),
     ("致远 OA", "致远 OA 任意文件上传 / 反序列化", "高危", "多个版本",
      "致远 OA 历史存在未授权文件上传与反序列化利用链。",

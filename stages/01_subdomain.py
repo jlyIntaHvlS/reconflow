@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """阶段 1 · 子域名枚举（被动情报 + 证书透明 + 搜索引擎 + DNS 字典爆破 + 泛解析检测）。
 
-对应 HW「互联网暴露面梳理 / 影子资产发现」。输出 subs.json。
+对应「互联网暴露面梳理 / 影子资产发现」。输出 subs.json。
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ add([root], "根域")
 # ---------------------------------------------------------------- 被动源 1: subfinder
 if cfg["sub_sources"] and tool("subfinder"):
     log("info", "调用 subfinder 被动枚举")
-    tmo = {"quick": 75, "hw": 90, "deep": 90}[a.profile]
+    tmo = {"quick": 75, "standard": 90, "deep": 90}[a.profile]
     # subfinder -max-time 单位为分钟；外层再设硬超时
     rc, out, err = run_tool(["subfinder", "-d", root, "-silent", "-timeout", "8", "-max-time", "1"], timeout=tmo)
     n = add(out.splitlines(), "subfinder")

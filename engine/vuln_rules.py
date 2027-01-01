@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""HW 标准漏洞检测规则库（ReconFlow 内置检测引擎）。
+"""漏洞检测规则库（ReconFlow 内置检测引擎）。
 
-覆盖范围对齐护网自查：互联网暴露面 / 未授权访问 / 敏感信息泄露 / 安全配置缺陷 /
+覆盖范围：互联网暴露面 / 未授权访问 / 敏感信息泄露 / 安全配置缺陷 /
 已知高危组件漏洞（Nday）/ 弱口令与高危端口入口 / 传输与证书安全 / 子域接管线索。
 规则只做「无害探测 + 特征匹配」，不执行任何利用、爆破或破坏性载荷。
 严重性：严重 > 高危 > 中危 > 低危 > 信息；confidence=疑似 的条目需人工复核。
@@ -134,7 +134,7 @@ BODY_PATTERNS = [
      "统一错误页，关闭 debug/详细错误，日志落服务端。", "CWE-209", "A05 安全配置错误"),
     ("RF-LEAK-03", "页面疑似泄露密钥/凭据", "严重", "敏感信息泄露",
      r"(AKIA[0-9A-Z]{16}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----|password\s*[:=]\s*['\"][^'\"\s]{4,}|secret[_-]?key\s*[:=]\s*['\"][^'\"\s]{6,}|jdbc:[a-z]+://[^\s\"']+:[^\s\"']+@)",
-     "响应内容中匹配到疑似云 AccessKey、私钥或硬编码数据库凭据，属 HW 重点整改项。",
+     "响应内容中匹配到疑似云 AccessKey、私钥或硬编码数据库凭据，属高优先级整改项。",
      "立即轮换泄露凭据，清理页面/仓库中的敏感信息，接入密钥管理服务与扫描门禁。", "CWE-798", "A07 身份识别与认证失效"),
     ("RF-LEAK-04", "phpinfo / 调试探针页面", "中危", "敏感信息泄露",
      r"(phpinfo\(\)|PHP Version \d|allow_url_include|<title>phpinfo\(\)|Server API|Loaded Configuration File)",
@@ -142,7 +142,7 @@ BODY_PATTERNS = [
      "删除调试探针，禁止生产环境暴露诊断页面。", "CWE-200", "A05 安全配置错误"),
     ("RF-LEAK-05", "测试/遗留系统特征", "中危", "互联网暴露面",
      r"(<title>.*(测试环境|Test Environment|UAT|staging|demo|预发布|开发环境)|Welcome to (nginx|Apache|Tomcat)|It works!|Whitelabel Error Page|Welcome to JBoss|默认页面)",
-     "发现测试/遗留/默认页面资产，影子资产是 HW 攻击队优先突破的入口。",
+     "发现测试/遗留/默认页面资产，影子资产是外部攻击者优先突破的入口。",
      "下线或收敛非必要系统，纳入资产台账并做访问控制。", "CWE-1188", "A05 安全配置错误"),
 ]
 
@@ -166,13 +166,13 @@ SENSITIVE_PATHS = [
     (".env", "环境变量/配置文件泄露", "严重", "敏感信息泄露", r"(APP_KEY|DB_PASSWORD|DB_HOST|AWS_|SECRET|PASSWORD|TOKEN|DATABASE_URL)", "配置文件常含数据库口令、云密钥与签名密钥，可直接导致失陷。", "立即轮换凭据，禁止配置文件放在 Web 根，加访问规则。", "CWE-538", "A05"),
     (".git/HEAD", "Git 仓库文件暴露", "高危", "敏感信息泄露", r"^ref:|refs/heads", "可进一步拉取仓库对象还原源码。", "删除 .git 或配置静态资源拒绝规则。", "CWE-538", "A05"),
     ("actuator/env", "Spring Boot Actuator 环境端点暴露", "高危", "未授权访问", r"(activeProfiles|propertySources|java.version|systemProperties)", "可读取环境变量、配置属性与脱敏前的敏感配置。", "只暴露 health/info，启用 Spring Security 保护 actuator。", "CWE-200", "A01"),
-    ("actuator/heapdump", "Actuator HeapDump 可下载", "严重", "未授权访问", "", "堆转储包含会话、口令与密钥明文，是 HW 高频打点项。", "禁用 heapdump 端点，限制 actuator 访问来源。", "CWE-200", "A01"),
+    ("actuator/heapdump", "Actuator HeapDump 可下载", "严重", "未授权访问", "", "堆转储包含会话、口令与密钥明文，是常见高优先级打点项。", "禁用 heapdump 端点，限制 actuator 访问来源。", "CWE-200", "A01"),
     ("actuator", "Spring Boot Actuator 端点暴露", "中危", "未授权访问", r"_links|self|health", "暴露应用内部端点清单，为后续利用提供入口地图。", "按需暴露端点并加鉴权。", "CWE-200", "A05"),
     ("swagger-ui/index.html", "Swagger API 文档暴露", "中危", "互联网暴露面", r"swagger|Swagger UI", "接口文档暴露可直接枚举 API 与参数，便于未授权调用。", "生产环境关闭文档或加认证与来源限制。", "CWE-200", "A05"),
     ("v2/api-docs", "Swagger API 定义暴露", "中危", "互联网暴露面", r"swagger|paths|definitions", "完整接口定义泄露。", "生产环境关闭或鉴权。", "CWE-200", "A05"),
     ("druid/index.html", "Druid 监控页未授权访问", "高危", "未授权访问", r"Druid|数据源|SQL", "泄露数据源、SQL 与会话信息。", "关闭监控页或添加认证与来源 IP 白名单。", "CWE-306", "A01"),
     ("nacos/", "Nacos 控制台暴露", "高危", "未授权访问", r"nacos|Nacos", "可读取配置、添加用户（CVE-2021-29441 类）。", "开启鉴权、更换默认密钥、限制来源。", "CWE-306", "A07"),
-    ("jenkins/", "Jenkins 控制台暴露", "高危", "弱口令/管理入口", r"Jenkins|Dashboard|hudson", "未授权脚本控制台可直接拿服务器权限，弱口令为 HW 主要突破口。", "启用认证与授权策略，收敛至内网。", "CWE-306", "A07"),
+    ("jenkins/", "Jenkins 控制台暴露", "高危", "弱口令/管理入口", r"Jenkins|Dashboard|hudson", "未授权脚本控制台可直接拿服务器权限，弱口令是常见主要突破口。", "启用认证与授权策略，收敛至内网。", "CWE-306", "A07"),
     ("manager/html", "Tomcat Manager 后台暴露", "高危", "弱口令/管理入口", r"Tomcat|Manager App|Applications", "弱口令登录后可部署 WAR 包 getshell。", "删除 manager 应用或限制来源、启用强口令与锁定策略。", "CWE-306", "A07"),
     ("console", "WebLogic 控制台暴露", "高危", "弱口令/管理入口", r"WebLogic|Oracle|console", "结合历史反序列化漏洞与弱口令可直接失陷。", "限制 console 访问来源、安装最新 PSU、禁用 T3。", "CWE-306", "A07"),
     ("phpmyadmin/", "phpMyAdmin 暴露", "高危", "弱口令/管理入口", r"phpMyAdmin|pma_", "数据库管理入口暴露，弱口令可直接控制数据库。", "限制来源、改名、升级，禁止 root 远程登录。", "CWE-306", "A07"),
@@ -215,7 +215,7 @@ def rule_sensitive_paths(ctx):
 
 
 def rule_admin_entries(ctx):
-    """管理后台暴露（HW 弱口令排查入口，只提示不做爆破）。"""
+    """管理后台暴露（弱口令排查入口，只提示不做爆破）。"""
     pats = [("/admin", "管理后台"), ("/login", "登录入口"), ("/console", "管理控制台"),
             ("/wp-login.php", "WordPress 登录"), ("/administrator", "管理后台"),
             ("/user/login", "用户登录"), ("/auth/login", "认证入口"), ("/vpn", "VPN 入口")]
@@ -227,7 +227,7 @@ def rule_admin_entries(ctx):
             if path.rstrip("/") == key and re.search(r"(password|passwd|登录|username|user[name]?\s*=|type=[\"']?password)", _body(p), re.I):
                 yield vuln("RF-ADMIN-01", f"{name}暴露于互联网", "中危", "弱口令/管理入口",
                            _host(p.get("url", "")), p.get("url", ""),
-                           "管理/登录入口直接暴露在公网，属于 HW 口令账号排查与攻击路径预判的重点对象。",
+                           "管理/登录入口直接暴露在公网，属于口令账号排查与攻击路径预判的重点对象。",
                            f"HTTP 200 | 页面含口令输入表单 | {key}",
                            "限制来源 IP、启用验证码/失败锁定/MFA，排查弱口令与测试账号。",
                            "疑似", "CWE-307", "A07 身份识别与认证失效")
@@ -244,7 +244,7 @@ def rule_high_risk_ports(ctx):
             yield vuln(f"RF-PORT-{port}", f"高危端口暴露：{port} ({p.get('service','')})",
                        "严重" if port in (2375, 6379, 9200, 27017, 445, 2181, 11211) else "高危",
                        "互联网暴露面", host, f"{host}:{port}",
-                       HIGH_RISK_PORTS[port] + "。按 HW 暴露面收敛要求，非必要端口应关闭或做来源白名单。",
+                       HIGH_RISK_PORTS[port] + "。按暴露面收敛要求，非必要端口应关闭或做来源白名单。",
                        f"TCP {port} 开放 | Banner: {(p.get('banner') or '-')[:160]}",
                        "关闭非必要服务；必须开放的做 ACL 白名单、强口令/认证、补丁与日志审计；数据库/缓存类禁止公网暴露。",
                        "确认", "CWE-1188", "A05 安全配置错误")
@@ -291,7 +291,7 @@ def rule_tls(ctx):
         host, dl = t.get("host", ""), t.get("days_left")
         if dl is not None and dl < 0:
             yield vuln("RF-TLS-01", "HTTPS 证书已过期", "中危", "传输与证书", host, f"https://{host}",
-                       "证书过期会导致客户端告警、降级与中间人风险，HW 期间属于基础合规问题。",
+                       "证书过期会导致客户端告警、降级与中间人风险，属于基础合规问题。",
                        f"证书到期时间 {t.get('not_after')}，已过期 {-dl} 天",
                        "更换有效证书并配置自动续期与到期告警。", "确认", "CWE-295", "A02 加密机制失效")
         elif dl is not None and dl < 30:
@@ -315,7 +315,7 @@ def rule_http_only(ctx):
         u = r.get("url", "")
         if u.startswith("http://") and r.get("status", 0) < 400:
             yield vuln("RF-TLS-05", "站点仍可通过明文 HTTP 访问", "中危", "传输与证书",
-                       _host(u), u, "登录凭据与业务数据可能以明文传输，HW 等高风险判定中属于高风险项。",
+                       _host(u), u, "登录凭据与业务数据可能以明文传输，属于高风险项。",
                        f"HTTP {r.get('status')} 可访问，未强制跳转 HTTPS",
                        "全站 301 跳转 HTTPS 并开启 HSTS。", "确认", "CWE-319", "A02 加密机制失效")
 

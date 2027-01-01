@@ -20,11 +20,16 @@ sys.path.insert(0, str(ROOT / "app"))
 sys.path.insert(0, str(ROOT / "engine"))
 
 import db  # noqa: E402
+import company  # noqa: E402
 from orchestrator import MANAGER, STAGES  # noqa: E402
 from common import PROFILES, normalize_domain, tools_report, valid_domain  # noqa: E402
 
 STATIC = ROOT / "app" / "static"
+<<<<<<< Updated upstream
 VERSION = "2.0.1"
+=======
+VERSION = "3.0.0"
+>>>>>>> Stashed changes
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -102,6 +107,18 @@ class Handler(BaseHTTPRequestHandler):
                 "stages": [{"key": s["key"], "label": s["label"], "desc": s["desc"]} for s in STAGES],
                 "active": [t["id"] for t in db.get_tasks() if t["status"] in ("queued", "running")],
             })
+        if path == "/api/companies":
+            return self._json({"companies": company.list_companies()})
+        if path.startswith("/api/companies/"):
+            parts = path.strip("/").split("/")
+            try:
+                cid = int(parts[2])
+            except Exception:
+                return self._err("bad company id")
+            d = company.detail(cid)
+            if not d:
+                return self._err("company not found", 404)
+            return self._json(d)
         if path.startswith("/api/tasks/"):
             rest = path[len("/api/tasks/"):]
             parts = rest.split("/")
@@ -163,10 +180,50 @@ class Handler(BaseHTTPRequestHandler):
             if ctype != "application/json":
                 return self._err("Content-Type must be application/json", 415)
         b = self._body()
+        if path == "/api/companies":
+            name = (b.get("name") or "").strip()
+            if not b.get("authorized"):
+                return self._err("必须确认已获得该公司域名的书面授权", 403)
+            try:
+                cid = company.create_company(name, b.get("domains") or "", b.get("profile", "standard"),
+                                             b.get("interval_hours", 0), True)
+            except Exception as e:
+                return self._err(str(e))
+            res = {"company_id": cid}
+            if b.get("scan_now", True):
+                try:
+                    res.update(company.start_scan(cid))
+                except Exception as e:
+                    res["scan_error"] = str(e)
+            return self._json(res, 201)
+        if path.startswith("/api/companies/"):
+            parts = path.strip("/").split("/")
+            try:
+                cid = int(parts[2])
+            except Exception:
+                return self._err("bad company id")
+            action = parts[3] if len(parts) > 3 else ""
+            if not company.get_company(cid):
+                return self._err("company not found", 404)
+            if action == "scan":
+                try:
+                    return self._json(company.start_scan(cid, b.get("profile")), 201)
+                except Exception as e:
+                    return self._err(str(e), 400)
+            if action == "config":
+                try:
+                    company.update_company(cid, name=b.get("name"),
+                                           domains=b.get("domains") if "domains" in b else None,
+                                           profile=b.get("profile") if b.get("profile") is not None else None,
+                                           interval_hours=b.get("interval_hours") if "interval_hours" in b else None)
+                except Exception as e:
+                    return self._err(str(e), 400)
+                return self._json(company.detail(cid))
+            return self._err("not found", 404)
         if path == "/api/projects":
             name = (b.get("name") or "").strip()
             domain = normalize_domain(b.get("domain", ""))
-            profile = b.get("profile", "hw")
+            profile = b.get("profile", "standard")
             authorized = bool(b.get("authorized"))
             if not name:
                 return self._err("请输入项目名称")
@@ -174,8 +231,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err("请输入合法的根域名（如 example.com）")
             if not authorized:
                 return self._err("必须确认已获得目标授权后才能启动扫描", 403)
+            if profile == "hw":
+                profile = "standard"
             if profile not in PROFILES:
-                profile = "hw"
+                profile = "standard"
             pid = db.create_project(name, domain, b.get("description", ""), profile, 1)
             project = db.get_project(pid)
             try:
@@ -198,7 +257,11 @@ class Handler(BaseHTTPRequestHandler):
             if profile not in PROFILES:
                 return self._err("不支持的扫描档位", 400)
             try:
+<<<<<<< Updated upstream
                 tid = MANAGER.start(project, profile)
+=======
+                tid = MANAGER.start(project, b.get("profile", project.get("profile", "standard")))
+>>>>>>> Stashed changes
             except Exception as e:
                 return self._err(str(e), 400)
             return self._json({"task_id": tid, "message": "扫描已启动"}, 201)
@@ -213,6 +276,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         u = urllib.parse.urlparse(self.path)
         path = u.path
+        if path.startswith("/api/companies/"):
+            try:
+                cid = int(path.strip("/").split("/")[2])
+            except Exception:
+                return self._err("bad company id")
+            company.delete_company(cid)
+            return self._json({"ok": True})
         if path.startswith("/api/tasks/"):
             try:
                 tid = int(path.split("/")[3])
@@ -250,6 +320,7 @@ def find_port(start=8848):
 
 def main():
     db.init()
+    company.start_scheduler()
     port = find_port(int(sys.argv[1]) if len(sys.argv) > 1 else 8848)
     url = f"http://127.0.0.1:{port}/"
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """阶段 4 · 端口发现与服务识别（nmap/naabu 优先，内置 TCP connect + banner 兜底）。
 
-对应 HW「端口扫描 / 服务识别 / 高危端口暴露面收敛」。输出 ports.json。
+对应「端口扫描 / 服务识别 / 高危端口暴露面收敛」。输出 ports.json。
 """
 from __future__ import annotations
 

@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""Company asset inventory: multiple domains per company, periodic scans, added / removed diff.
+
+A company owns a list of root domains. Each scan creates one assessment task per domain
+(reusing a hidden project per domain), then merges every discovered asset into the company
+inventory and records what appeared (+) and what disappeared (−) compared with the previous scan.
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from datetime import datetime, timedelta
+
+import db
+from common import PROFILES, normalize_domain, valid_domain
+
+INVENTORY_KINDS = ("subdomain", "host", "url", "path")
+_sched_guard = threading.Lock()
+_sched_started = False
+
+
+def normalize_profile(p) -> str:
+    p = (p or "").strip().lower()
+    if p == "hw":
+        p = "standard"
+    return p if p in PROFILES else "standard"
+
+
+def parse_domains(raw) -> list:
+    """Accept a newline/comma/space separated string or a list; return unique valid root domains."""
+    if isinstance(raw, str):
+        text = raw.replace(",", "\n").replace(";", "\n").replace(" ", "\n")
+        parts = text.splitlines()
+    else:
+        parts = list(raw or [])
+    out = []
+    for part in parts:
+        d = normalize_domain(str(part).strip())
+        if d and valid_domain(d) and d not in out:
+            out.append(d)
+    return out
+
+
+def _interval(v):
+    try:
+        v = int(v or 0)
+    except (TypeError, ValueError):
+        v = 0
+    return max(0, min(v, 24 * 30))
+
+
+# ---------------------------------------------------------------- CRUD
+def create_company(name, domains, profile="standard", interval_hours=0, authorized=False):
+    name = (name or "").strip()
+    doms = parse_domains(domains)
+    if not name:
+        raise ValueError("请输入公司名称")
+    if not doms:
+        raise ValueError("至少填写一个合法的域名（如 example.com）")
+    with db._lock, db.conn() as c:
+        cur = c.execute("INSERT INTO companies(name,profile,interval_hours,authorized,created_at) VALUES(?,?,?,?,?)",
+                        (name, normalize_profile(profile), _interval(interval_hours), 1 if authorized else 0, db.now()))
+        cid = cur.lastrowid
+        for d in doms:
+            c.execute("INSERT OR IGNORE INTO company_domains(company_id,domain,created_at) VALUES(?,?,?)",
+                      (cid, d, db.now()))
+    return cid
+
+
+def get_company(cid):
+    with db.conn() as c:
+        r = c.execute("SELECT * FROM companies WHERE id=?", (int(cid),)).fetchone()
+        return dict(r) if r else None
+
+
+def get_domains(cid):
+    with db.conn() as c:
+        return [r["domain"] for r in c.execute("SELECT domain FROM company_domains WHERE company_id=? ORDER BY id",
+                                               (int(cid),)).fetchall()]
+
+
+def update_company(cid, name=None, domains=None, profile=None, interval_hours=None, authorized=None):
+    co = get_company(cid)
+    if not co:
+        raise ValueError("公司不存在")
+    sets, args = [], []
+    if name is not None and str(name).strip():
+        sets.append("name=?")
+        args.append(str(name).strip())
+    if profile is not None:
+        sets.append("profile=?")
+        args.append(normalize_profile(profile))
+    if interval_hours is not None:
+        sets.append("interval_hours=?")
+        args.append(_interval(interval_hours))
+    if authorized is not None:
+        sets.append("authorized=?")
+        args.append(1 if authorized else 0)
+    with db._lock, db.conn() as c:
+        if sets:
+            c.execute(f"UPDATE companies SET {','.join(sets)} WHERE id=?", (*args, int(cid)))
+        if domains is not None:
+            doms = parse_domains(domains)
+            if not doms:
+                raise ValueError("至少保留一个合法的域名")
+            c.execute("DELETE FROM company_domains WHERE company_id=?", (int(cid),))
+            for d in doms:
+                c.execute("INSERT OR IGNORE INTO company_domains(company_id,domain,created_at) VALUES(?,?,?)",
+                          (int(cid), d, db.now()))
+    return get_company(cid)
+
+
+def delete_company(cid):
+    with db._lock, db.conn() as c:
+        for t in ("company_changes", "company_assets", "company_scans", "company_domains"):
+            c.execute(f"DELETE FROM {t} WHERE company_id=?", (int(cid),))
+        c.execute("UPDATE projects SET company_id=0 WHERE company_id=?", (int(cid),))
+        c.execute("DELETE FROM companies WHERE id=?", (int(cid),))
+
+
+def list_companies():
+    with db.conn() as c:
+        out = []
+        for r in c.execute("SELECT * FROM companies ORDER BY id DESC").fetchall():
+            co = dict(r)
+            co["domains"] = [x["domain"] for x in c.execute(
+                "SELECT domain FROM company_domains WHERE company_id=? ORDER BY id", (co["id"],))]
+            co["active_assets"] = c.execute(
+                "SELECT COUNT(*) FROM company_assets WHERE company_id=? AND state='active'", (co["id"],)).fetchone()[0]
+            co["removed_assets"] = c.execute(
+                "SELECT COUNT(*) FROM company_assets WHERE company_id=? AND state='removed'", (co["id"],)).fetchone()[0]
+            last = c.execute("SELECT * FROM company_scans WHERE company_id=? ORDER BY id DESC LIMIT 1",
+                             (co["id"],)).fetchone()
+            co["last_scan"] = dict(last) if last else None
+            out.append(co)
+        return out
+
+
+def detail(cid):
+    with db.conn() as c:
+        r = c.execute("SELECT * FROM companies WHERE id=?", (int(cid),)).fetchone()
+        if not r:
+            return None
+        co = dict(r)
+        co["domains"] = [x["domain"] for x in c.execute(
+            "SELECT domain FROM company_domains WHERE company_id=? ORDER BY id", (co["id"],))]
+        scans = [dict(x) for x in c.execute(
+            "SELECT id,status,started_at,finished_at,added,removed,task_ids FROM company_scans "
+            "WHERE company_id=? ORDER BY id DESC LIMIT 30", (co["id"],))]
+        for s in scans:
+            try:
+                s["task_ids"] = json.loads(s.get("task_ids") or "[]")
+            except Exception:
+                s["task_ids"] = []
+        latest = scans[0] if scans else None
+        added, removed = [], []
+        if latest:
+            for ch in c.execute("SELECT change,kind,value FROM company_changes WHERE scan_id=? ORDER BY id",
+                                (latest["id"],)):
+                item = {"kind": ch["kind"], "value": ch["value"]}
+                (added if ch["change"] == "added" else removed).append(item)
+        added_set = {(a["kind"], a["value"]) for a in added}
+        assets = []
+        for a in c.execute("SELECT kind,value,state,first_seen,last_seen,gone_at FROM company_assets "
+                           "WHERE company_id=? ORDER BY id", (co["id"],)):
+            d = dict(a)
+            d["is_new"] = (d["kind"], d["value"]) in added_set
+            assets.append(d)
+        return {
+            "company": co, "domains": co["domains"], "scans": scans,
+            "latest_changes": {"added": added, "removed": removed},
+            "assets": assets,
+        }
+
+
+# ---------------------------------------------------------------- scan
+def _ensure_project(cid, company_name, domain, profile):
+    with db.conn() as c:
+        r = c.execute("SELECT id FROM projects WHERE company_id=? AND domain=? ORDER BY id LIMIT 1",
+                      (int(cid), domain)).fetchone()
+    if r:
+        return r["id"]
+    return db.create_project(company_name, domain, "company asset scan", profile, 1, int(cid))
+
+
+def start_scan(cid, profile=None):
+    from orchestrator import MANAGER  # 延迟导入，避免循环依赖
+    co = get_company(cid)
+    if not co:
+        raise ValueError("公司不存在")
+    if not co.get("authorized"):
+        raise ValueError("请先确认已获得该公司域名的书面授权")
+    doms = get_domains(cid)
+    if not doms:
+        raise ValueError("该公司还没有域名，请先添加")
+    with db.conn() as c:
+        running = c.execute("SELECT id FROM company_scans WHERE company_id=? AND status='running' LIMIT 1",
+                            (int(cid),)).fetchone()
+    if running:
+        raise ValueError("该公司已有扫描进行中，请等它结束")
+    prof = normalize_profile(profile or co.get("profile"))
+    tids = []
+    for d in doms:
+        try:
+            pid = _ensure_project(cid, co["name"], d, prof)
+            project = db.get_project(pid)
+            if not project:
+                continue
+            project["authorized"] = 1
+            tids.append(MANAGER.start(project, prof))
+        except Exception:
+            continue
+    with db._lock, db.conn() as c:
+        cur = c.execute("INSERT INTO company_scans(company_id,status,started_at,task_ids) VALUES(?,?,?,?)",
+                        (int(cid), "running" if tids else "failed", db.now(), json.dumps(tids)))
+        sid = cur.lastrowid
+    return {"scan_id": sid, "task_ids": tids}
+
+
+def _inventory(tids):
+    if not tids:
+        return set()
+    q = ",".join("?" * len(tids))
+    inv = set()
+    with db.conn() as c:
+        for r in c.execute(f"SELECT kind,value FROM assets WHERE task_id IN ({q})", tids):
+            if r["kind"] in INVENTORY_KINDS:
+                inv.add((r["kind"], r["value"]))
+        for r in c.execute(f"SELECT host,port FROM ports WHERE task_id IN ({q})", tids):
+            inv.add(("port", f"{r['host']}:{r['port']}"))
+    return inv
+
+
+def finalize_scan(scan_id):
+    """Compute the diff of one company scan once all its tasks are finished."""
+    with db.conn() as c:
+        row = c.execute("SELECT * FROM company_scans WHERE id=?", (int(scan_id),)).fetchone()
+        if not row or row["status"] != "running":
+            return False
+        s = dict(row)
+        tids = json.loads(s.get("task_ids") or "[]")
+        cid = s["company_id"]
+        if tids:
+            q = ",".join("?" * len(tids))
+            busy = c.execute(f"SELECT COUNT(*) FROM tasks WHERE id IN ({q}) AND status IN ('queued','running')",
+                             tids).fetchone()[0]
+            if busy:
+                return False
+        inv = _inventory(tids)
+    now = db.now()
+    with db._lock, db.conn() as c:
+        prev = {  # kind,value → id
+            (r["kind"], r["value"]): r["id"]
+            for r in c.execute("SELECT id,kind,value FROM company_assets WHERE company_id=? AND state='active'", (cid,))
+        }
+        added, removed = [], []
+        for k in sorted(inv):
+            if k in prev:
+                c.execute("UPDATE company_assets SET last_seen=? WHERE id=?", (now, prev[k]))
+                continue
+            old = c.execute("SELECT id FROM company_assets WHERE company_id=? AND kind=? AND value=?",
+                            (cid, k[0], k[1])).fetchone()
+            if old:  # 曾经消失过，又回来了：当作新增
+                c.execute("UPDATE company_assets SET state='active', last_seen=?, gone_at='' WHERE id=?",
+                          (now, old["id"]))
+            else:
+                c.execute("INSERT INTO company_assets(company_id,kind,value,state,first_seen,last_seen,gone_at) "
+                          "VALUES(?,?,?,?,?,?,?)", (cid, k[0], k[1], "active", now, now, ""))
+            added.append(k)
+        for k, aid in prev.items():
+            if k not in inv:
+                c.execute("UPDATE company_assets SET state='removed', gone_at=? WHERE id=?", (now, aid))
+                removed.append(k)
+        for change, k in [("added", k) for k in added] + [("removed", k) for k in removed]:
+            c.execute("INSERT INTO company_changes(company_id,scan_id,change,kind,value,ts) VALUES(?,?,?,?,?,?)",
+                      (cid, int(scan_id), change, k[0], k[1], now))
+        c.execute("UPDATE company_scans SET status='done', finished_at=?, added=?, removed=? WHERE id=?",
+                  (now, len(added), len(removed), int(scan_id)))
+        c.execute("UPDATE companies SET last_scan_at=?, last_scan_id=? WHERE id=?", (now, int(scan_id), cid))
+    return True
+
+
+def on_task_finished(tid):
+    """Called by the orchestrator whenever an assessment task reaches a final state."""
+    try:
+        with db.conn() as c:
+            rows = c.execute("SELECT id,task_ids FROM company_scans WHERE status='running'").fetchall()
+        for r in rows:
+            try:
+                tids = json.loads(dict(r).get("task_ids") or "[]")
+            except Exception:
+                continue
+            if int(tid) in tids:
+                finalize_scan(r["id"])
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------- scheduler
+def _due(co):
+    last = (co.get("last_scan") or {})
+    if last.get("status") == "running":
+        return False
+    stamp = last.get("finished_at") or last.get("started_at") or co.get("last_scan_at") or ""
+    if not stamp:
+        return True
+    try:
+        delta = datetime.now() - datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S")
+    except Exception:
+        return True
+    return delta >= timedelta(hours=int(co.get("interval_hours") or 0))
+
+
+def tick():
+    for co in list_companies():
+        if not co.get("interval_hours") or not co.get("authorized"):
+            continue
+        if _due(co):
+            try:
+                start_scan(co["id"])
+            except Exception:
+                pass
+
+
+def start_scheduler():
+    global _sched_started
+    with _sched_guard:
+        if _sched_started:
+            return
+        _sched_started = True
+
+    def loop():
+        while True:
+            try:
+                tick()
+            except Exception:
+                pass
+            time.sleep(60)
+
+    threading.Thread(target=loop, daemon=True, name="company-scheduler").start()

@@ -32,7 +32,7 @@ STAGES = [
     {"key": "paths", "label": "敏感路径探测", "script": "05_paths.py", "timeout": 600,
      "desc": "配置文件 / 未授权端点 / 管理后台 / 备份"},
     {"key": "vulns", "label": "漏洞检测与风险评级", "script": "06_vulns.py", "timeout": 600,
-     "desc": "HW 内置规则引擎 + 可选 nuclei 模板"},
+     "desc": "内置规则引擎 + 可选 nuclei 模板"},
     {"key": "yakit", "label": "Yakit 原生能力增强", "script": "08_yakit.py", "timeout": 240,
      "desc": "调用 Yak 原生风险脚本，桥接进平台事件流与报告"},
     {"key": "report", "label": "报告生成", "script": "07_report.py", "timeout": 120,
@@ -50,10 +50,12 @@ class ScanManager:
         self._lock = threading.Lock()
         self.active = {}
 
-    def start(self, project: dict, profile: str = "hw") -> int:
+    def start(self, project: dict, profile: str = "standard") -> int:
         """创建任务并后台启动扫描。"""
-        if profile not in ("quick", "hw", "deep"):
-            profile = "hw"
+        if profile == "hw":
+            profile = "standard"
+        if profile not in ("quick", "standard", "deep"):
+            profile = "standard"
         if not project.get("authorized"):
             raise ValueError("未确认授权，拒绝启动扫描")
         domain = normalize_domain(project["domain"])
@@ -141,6 +143,11 @@ class ScanManager:
                                   f"{n['ports']} 个开放端口、{n['vulns']} 项风险，报告已生成")
         with self._lock:
             self._cancel.pop(tid, None)
+        try:  # 通知公司资产：任务结束后刷新该次公司扫描的增减差异
+            import company
+            company.on_task_finished(tid)
+        except Exception:
+            pass
 
     # ------------------------------------------------------------ 单阶段执行
     def _exec_stage(self, tid, s, domain, profile, workdir, ev, stats, meta, report):

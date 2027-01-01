@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """阶段 2 · DNS 解析与暴露面归一（A/CNAME/NS/MX/TXT/AXFR、C 段聚合、CDN 识别）。
 
-对应 HW「资产梳理 / 攻击路径预判 / 域名与解析安全」。输出 hosts.json、ips.txt。
+对应「资产梳理 / 攻击路径预判 / 域名与解析安全」。输出 hosts.json、ips.txt。
 """
 from __future__ import annotations
 

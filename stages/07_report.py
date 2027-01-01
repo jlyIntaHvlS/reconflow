@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""阶段 7 · HW 标准渗透测试报告生成（Markdown / HTML / JSON 三份交付物）。
+"""阶段 7 · 安全评估报告生成（Markdown / HTML / JSON 三份交付物）。
 
-报告结构对齐护网自查交付：执行摘要 → 资产暴露面 → 风险明细（含证据与修复建议）
+报告结构：执行摘要 → 资产暴露面 → 风险明细（含证据与修复建议）
 → 整改优先级 → 方法论与声明。
 """
 from __future__ import annotations
@@ -58,7 +58,7 @@ md.append(f"本次评估共发现 **{len(vulns)}** 项风险，其中严重 {sev
           f"中危 {sev.get('中危',0)} 项、低危 {sev.get('低危',0)} 项、信息 {sev.get('信息',0)} 项。")
 md.append("")
 md.append("| 严重性 | 数量 | 整改时限建议 |\n| --- | --- | --- |")
-md.append(f"| 严重 | {sev.get('严重',0)} | P0 立即整改（演练前必须清零） |")
+md.append(f"| 严重 | {sev.get('严重',0)} | P0 立即整改（限期清零） |")
 md.append(f"| 高危 | {sev.get('高危',0)} | P0 立即整改 |")
 md.append(f"| 中危 | {sev.get('中危',0)} | P1 限期整改 |")
 md.append(f"| 低危/信息 | {sev.get('低危',0) + sev.get('信息',0)} | P2 持续加固 |")
@@ -125,7 +125,7 @@ for s in sev_zh:
         md.append(f"- **证据**：`{v['evidence'][:400]}`")
         md.append(f"- **整改建议**：{v['remediation']}")
         md.append("")
-md.append("## 四、整改优先级（HW 备战口径）")
+md.append("## 四、整改优先级")
 md.append("")
 md.append("1. **P0 暴露面收敛**：关闭非必要高危端口、下线影子/测试资产、清理泄露配置与备份文件，"
           "对未授权访问类组件（Redis/ES/Docker API/Nacos/Actuator 等）立即加认证与来源白名单。")
@@ -137,12 +137,11 @@ md.append("## 五、方法论与工具链")
 md.append("")
 md.append("流水线：授权与范围校验 → 子域名枚举（被动情报 / 证书透明 / DNS 爆破 / 泛解析检测）→ "
           "DNS 归一与 C 段聚合 → 存活探测与 Web 指纹 → 端口与服务识别 → 敏感路径探测 → "
-          "漏洞检测（内置 HW 规则引擎 + 可选 nuclei 模板）→ 风险评级与报告。")
+          "漏洞检测（内置规则引擎 + 可选 nuclei 模板）→ 风险评级与报告。")
 md.append("")
 md.append("工具链：" + ("、".join(k for k, v in load_data(work, "tools.json", {}).items() if v) or "内置 Python 引擎"))
 md.append("")
-md.append("参考标准：护网行动自查 28 条（互联网暴露面梳理、漏洞扫描、渗透测试、基线检查、口令账号排查、"
-          "暴露面收敛）、OWASP Top 10、CWE、等级保护高风险判定指引。")
+md.append("参考标准：OWASP Top 10、CWE、等级保护高风险判定指引。")
 md.append("")
 md.append("---")
 md.append("")
@@ -188,11 +187,11 @@ html_doc = f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 .wrap{{max-width:1180px;margin:0 auto;padding:36px 28px 80px}}
 h1{{font-size:28px;margin:0 0 8px}}h2{{font-size:19px;margin:38px 0 16px;padding-left:12px;border-left:3px solid var(--accent)}}
 h3{{font-size:16px;margin:24px 0 10px;color:#a9c7e8}}
-.hero{{background:linear-gradient(135deg,#142033,#0d1117);border:1px solid var(--line);border-radius:12px;padding:28px 30px}}
+.hero{{background:#121a29;border-radius:6px;padding:26px 28px;border-top:3px solid var(--accent)}}
 .meta{{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 30px;margin-top:18px;color:var(--muted)}}
 .meta b{{color:var(--text);font-weight:500}}
 .cards{{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:20px 0}}
-.card{{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;text-align:center}}
+.card{{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;text-align:center}}
 .num{{font-size:30px;font-weight:700}}.lbl{{color:var(--muted);font-size:12px}}
 table{{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:13px}}
 th{{background:#1b2333;text-align:left;padding:10px 12px;color:#a9c7e8;font-weight:500}}
@@ -206,7 +205,7 @@ td{{padding:10px 12px;border-top:1px solid var(--line);vertical-align:top}}
 footer{{margin-top:50px;color:var(--muted);font-size:12px;text-align:center}}
 @media print{{body{{background:#fff;color:#111}}.hero,table,.card,.note{{background:#fff!important;color:#111!important}}th{{background:#eef2f8!important;color:#111!important}}td,.sub,.mono{{color:#222!important}}}}
 </style></head><body><div class="wrap">
-<div class="hero"><div style="color:var(--accent);letter-spacing:3px;font-size:12px">RECONFLOW · HW STANDARD ASSESSMENT</div>
+<div class="hero"><div style="color:var(--accent);letter-spacing:3px;font-size:12px">RECONFLOW · SECURITY ASSESSMENT</div>
 <h1>互联网暴露面安全评估报告</h1><div style="color:var(--muted)">授权范围内的自动化黑盒侦察与风险摸排</div>
 <div class="meta"><div>项目名称：<b>{esc(project)}</b></div><div>目标根域：<b>{esc(root)}</b></div>
 <div>评估档位：<b>{esc(cfg['label'])}</b></div><div>报告时间：<b>{now}</b></div>
@@ -225,8 +224,8 @@ footer{{margin-top:50px;color:var(--muted);font-size:12px;text-align:center}}
 <li><b>P1 口令与入口治理</b>：管理后台、VPN、数据库、中间件执行弱口令排查与失败锁定，启用 MFA/验证码。</li>
 <li><b>P2 配置基线</b>：补齐 HSTS/CSP/X-Frame-Options/Cookie 属性，禁用危险 HTTP 方法，统一错误页。</li></ol>
 <h2>五、方法论与工具链</h2><p style="color:var(--muted)">授权与范围校验 → 子域名枚举（被动情报/证书透明/DNS 爆破/泛解析）→ DNS 归一与 C 段聚合 → 存活探测与 Web 指纹 →
-端口与服务识别 → 敏感路径探测 → 漏洞检测（HW 内置规则引擎 + 可选 nuclei 模板）→ 风险评级与报告。<br>
-参考：护网自查 28 条、OWASP Top 10、CWE、等级保护高风险判定指引。</p>
+端口与服务识别 → 敏感路径探测 → 漏洞检测（内置规则引擎 + 可选 nuclei 模板）→ 风险评级与报告。<br>
+参考：OWASP Top 10、CWE、等级保护高风险判定指引。</p>
 <footer>ReconFlow 自动生成 · {now} · 疑似项需人工复核</footer></div></body></html>"""
 (Path(work) / "report.html").write_text(html_doc, encoding="utf-8")
 
