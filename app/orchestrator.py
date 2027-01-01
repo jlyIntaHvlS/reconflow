@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -176,8 +177,9 @@ class ScanManager:
         collected = {}
         start = time.time()
         try:
+            env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
             p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                 errors="replace", cwd=str(ROOT), bufsize=1)
+                                 encoding="utf-8", errors="replace", cwd=str(ROOT), bufsize=1, env=env)
         except Exception as e:
             db.add_log(tid, "error", f"阶段脚本启动失败：{e}")
             return {}, False

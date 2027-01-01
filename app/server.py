@@ -24,6 +24,14 @@ import company  # noqa: E402
 from orchestrator import MANAGER, STAGES  # noqa: E402
 from common import PROFILES, normalize_domain, tools_report, valid_domain  # noqa: E402
 
+# Windows consoles / redirected pipes default to a legacy code page (cp1252) and would
+# crash on the Chinese log lines printed at startup — force UTF-8 on both streams.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 STATIC = ROOT / "app" / "static"
 VERSION = "3.0.0"
 
