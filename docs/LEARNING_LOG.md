@@ -64,3 +64,12 @@
 - L140-145：响应 gzip/deflate 解压后解析（我们 urllib 不自动解，后续如遇压缩 JS 需补 gzip 处理）。
 
 **实测**：lvh.me:8081 → js_files=[/static/app.js]，secrets=[AWS Access Key, API key/token]，endpoints=[/api/user?id=, /api/user?id=1]；admin/login 无参反射 → params 为空（符合预期）。
+
+## 2027-01-02 08:25 · 第 4 轮（逐行）· 003random/getJS
+
+**extractor/extractor.go（133 行，全读）**
+- L14-16 ExtractionPoints = {"script": ["src", "data-src"]}：除了 `src` 还抓 `data-src`（懒加载 JS）→ 已更新 `discovery._JS_SRC_RE` 支持 `src|data-src`。
+- L33-68 ExtractSources：按「标签→属性表」遍历（goquery），设计上允许调用方覆盖抽取点；对应我们只用正则，够轻量。
+- L91-121：相对 URL 用 base.ResolveReference 补全（等价我们的 urllib.parse.urljoin）。
+- L102-133 WithResolve：发请求确认 URL 2xx 才保留（过滤死链）；我们暂不逐个校验（省请求、防封）。
+- L71-89 Filter：先收集再应用 options 过滤（可组合）；我们用扩展名黑名单 + 前缀过滤实现同类效果。

@@ -47,7 +47,8 @@ _LINKFINDER_RE = re.compile(r"""
   )
   (?:"|')
 """, re.VERBOSE)
-_JS_SRC_RE = re.compile(r"""<script[^>]+src=["']([^"']+)["']""", re.I)
+# getJS (003random/getJS) 的 ExtractionPoints: script 标签取 src 与 data-src（懒加载脚本）
+_JS_SRC_RE = re.compile(r"""<script[^>]+(?:src|data-src)=["']([^"']+)["']""", re.I)
 # hakrawler 思路：除了 <a href> 与 <script src>，也抽取 <form action>
 _FORM_RE = re.compile(r"""<form[^>]+action=["']([^"']+)["']""", re.I)
 _SKIP_EXT = (".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".woff", ".woff2", ".ttf", ".map", ".mp4", ".webp")
