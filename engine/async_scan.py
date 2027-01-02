@@ -183,7 +183,13 @@ async def probe_http(urls, rps: float = 12.0, timeout: float = 5.0, workers: int
 
 
 # ------------------------------------------------------------------ path fuzz
-async def dir_fuzz(bases, paths, rps: float = 8.0, timeout: float = 5.0, workers: int = 10, progress=None, notes=None):
+DIR_CHILD_WORDS = ("admin", "login", "signin", "api", "backup", "bak", "config", "conf", "data", "db", "debug", "docs", "files",
+                   "images", "include", "includes", "js", "log", "logs", "old", "private", "src", "static",
+                   "temp", "test", "tmp", "upload", "uploads", "user", "users", "v1", "v2")
+
+
+async def dir_fuzz(bases, paths, rps: float = 8.0, timeout: float = 5.0, workers: int = 10, progress=None,
+                   notes=None, recurse: bool = True):
     """Async directory / sensitive-file probe with per-base soft-404 baseline filtering.
 
     notes (list, optional): receives WAF / blocked records when responses look like 429 rate limiting or a WAF block page.
@@ -251,6 +257,33 @@ async def dir_fuzz(bases, paths, rps: float = 8.0, timeout: float = 5.0, workers
                 progress(done / total)
 
     await asyncio.gather(*[one(b, p) for b, p in jobs])
+
+    # 递归一层（feroxbuster/ffuf -recursion 思路）：对像目录的命中（3xx/401/403/目录名）在其下再探 30 个常见子项
+    if recurse and hits:
+        _dirish = ("admin", "api", "backup", "upload", "uploads", "static", "assets", "user", "users", "files",
+                   "docs", "js", "app", "web", "portal", "manage", "manager", "test", "dev")
+        dirs = [h for h in hits
+                if h["status"] in (301, 302, 303, 307, 308, 401, 403)
+                or h["url"].rstrip("/").split("/")[-1].lower() in _dirish][:3]
+        for h in dirs:
+            du = h["url"].rstrip("/") + "/"
+            await limiter.acquire()
+            rb = await asyncio.to_thread(http_fetch, du + f"rf-none-{root_tag}", timeout, "GET", None, 2000, False)
+            bs = int((rb or {}).get("status", 404) or 0)
+            blen = int((rb or {}).get("length", 0) or 0)
+            for w in DIR_CHILD_WORDS:
+                await limiter.acquire()
+                r = await asyncio.to_thread(http_fetch, du + w, timeout, "GET", None, 20000, False)
+                if not isinstance(r, dict) or r.get("error"):
+                    continue
+                st = int(r.get("status", 0) or 0)
+                ln = int(r.get("length", 0) or 0)
+                if st not in (200, 204, 206, 301, 302, 303, 401, 403):
+                    continue
+                if st == bs and abs(ln - blen) <= max(40, blen * 0.05):
+                    continue
+                hits.append({"url": du + w, "status": st, "length": ln, "title": r.get("title", ""),
+                             "body": (r.get("body") or "")[:20000], "source": "python-asyncio (recursive d1)"})
     if notes is not None:
         from urllib.parse import urlparse as _up
         for b, stt in blocked_stat.items():

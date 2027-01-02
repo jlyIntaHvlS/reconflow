@@ -54,7 +54,8 @@ _FORM_RE = re.compile(r"""<form[^>]+action=["']([^"']+)["']""", re.I)
 _SKIP_EXT = (".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".woff", ".woff2", ".ttf", ".map", ".mp4", ".webp")
 
 COMMON_PARAMS = ["id", "page", "q", "search", "query", "url", "next", "redirect", "file", "path",
-                 "view", "lang", "cat", "action", "name", "keyword", "callback", "uid", "type", "no"]
+                 "view", "lang", "cat", "action", "name", "keyword", "callback", "uid", "type", "no"] + ["token", "user", "username", "email", "password", "sort", "order", "filter", "limit", "offset",
+          "start", "end", "from", "to", "format", "debug"]  # + 16 常见参数名（参考 SecLists burp-parameter-names.txt 的高频项）
 
 
 def wayback_urls(domain: str, limit: int = 300, timeout: int = 25):

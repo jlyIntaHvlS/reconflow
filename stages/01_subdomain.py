@@ -142,6 +142,10 @@ if cfg["bruteforce"]:
     progress("subdomain", 40, "DNS 字典爆破")
     words = [w.strip() for w in (WORDLISTS / "subdomains.txt").read_text(encoding="utf-8").splitlines()
              if w.strip() and not w.startswith("#")]
+    # 字典按档位截断（SecLists 扩充后更长）：快速 400 / 标准 1000 / 深度全量，控制请求量避免被限流
+    _cap = {"快速": 400, "标准": 1000}.get(cfg.get("label", ""), 0)
+    if _cap and len(words) > _cap:
+        words = words[:_cap]
     # 泛解析检测：随机不存在的子域
     rnd = "rf" + "".join(random.choices(string.ascii_lowercase + string.digits, k=14))
     wc_ips = resolve_v4(f"{rnd}.{root}", timeout=2)

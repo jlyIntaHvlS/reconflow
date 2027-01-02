@@ -128,3 +128,10 @@
 - **tlsx 思路**：证书 subjectAltName（SAN）里常带着字典没枚举到的子域 → `common.tls_info()` 新增 `san` 字段（解析 `subjectAltName` 中 DNS 项、去掉通配符 `*.`、统一小写）；`stages/03_alive.py` 在 TLS 核查后把范围内且不在 hosts/alive 里的 SAN 主机并入 `hosts.json`（`source: TLS 证书 SAN`）并记 subdomain 资产 + action「证书 SAN 子域扩展」。实测 `tls_info("example.com")` → TLSv1.3 + san ['example.com']。
 - **theHarvester 思路**：从网页与 JS 里收集邮箱（OSINT 资产）→ `discovery.js_findings()` 新增邮箱正则收集（HTML + JS，最多 20 个，过滤图片文件名），`stages/09_pentest.py` 把邮箱记为 `asset kind=email` 并产出 action「邮箱收集（OSINT）」；公司资产清单 `INVENTORY_KINDS` 增加 `email`，UI 类型标签/筛选 chip 中英补齐。实测靶场 `admin@lvh.me` 被抓到。
 - 回归：靶场 standard 档 24 条风险正常出（阶段 7/9 done），18 单测通过。
+
+## 2027-01-02 16:42 · 第 11 轮 · danielmiessler/SecLists + ffuf/ffuf + epi052/feroxbuster
+
+- **SecLists**：`Discovery/DNS/subdomains-top1million-5000.txt`（5000 行，与现有 414 条去重后 4674 条新词）取前 800 条追加到 `wordlists/subdomains.txt`（现 1214 条）；`Discovery/Web-Content/burp-parameter-names.txt`（6453 行）里挑 16 个高频参数名（token/user/username/email/password/sort/order/filter/limit/offset/start/end/from/to/format/debug）补进 `discovery.COMMON_PARAMS`（共 36 个）。
+- **请求量控制**：`stages/01_subdomain.py` 字典按档位截断 —— 快速 400 / 标准 1000 / 深度全量，避免扩充字典后被 DNS 限流。
+- **ffuf 参数**：`-rate`（每秒请求数）、`-p`（随机延迟区间）、`-recursion` / `-recursion-depth` / `-recursion-strategy`、`-ac/-ach` 自动校准。
+- **feroxbuster 递归思路** → `async_scan.dir_fuzz(..., recurse=True)`：对像目录的命中（3xx/401/403 或目录名 admin/api/upload…，取前 3 个）在其下再探 30 个常见子项（admin/login/signin/api/backup/config/upload/…），每个子目录先做一次随机路径软 404 基线；新增「recursive d1」来源标记。实测靶场 `dir_fuzz(["admin"])` → `/admin`(200) 自动递归发现 `/admin/login`(200, recursive d1)。

@@ -47,7 +47,7 @@
  {
   "repo": "danielmiessler/SecLists",
   "why": "字典：Discovery/Web-Content 与 参数名 词表，可扩充 wordlists",
-  "done": false
+  "done": true
  },
  {
   "repo": "EdOverflow/can-i-take-over-xyz",
@@ -97,12 +97,12 @@
  {
   "repo": "ffuf/ffuf",
   "why": "路径爆破过滤/匹配器（软 404 处理）",
-  "done": false
+  "done": true
  },
  {
   "repo": "epi052/feroxbuster",
   "why": "递归目录探测与限制策略",
-  "done": false
+  "done": true
  },
  {
   "repo": "OJ/gobuster",
