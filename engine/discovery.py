@@ -52,6 +52,10 @@ _JS_SRC_RE = re.compile(r"""<script[^>]+(?:src|data-src)=["']([^"']+)["']""", re
 # hakrawler 思路：除了 <a href> 与 <script src>，也抽取 <form action>
 _FORM_RE = re.compile(r"""<form[^>]+action=["']([^"']+)["']""", re.I)
 _SKIP_EXT = (".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".woff", ".woff2", ".ttf", ".map", ".mp4", ".webp")
+_FORM_BLOCK_RE = re.compile(r"<form\b[^>]*>.*?</form>", re.I | re.S)
+_FORM_METHOD_RE = re.compile(r"""method\s*=\s*["']?(\w+)""", re.I)
+_FORM_ACTION_RE = re.compile(r"""action\s*=\s*["']([^"']*)["']""", re.I)
+_CSRF_TOKEN_RE = re.compile(r"""name\s*=\s*["'][^"']*(?:csrf|token|nonce|authenticity|xsrf)""", re.I)
 
 COMMON_PARAMS = ["id", "page", "q", "search", "query", "url", "next", "redirect", "file", "path",
                  "view", "lang", "cat", "action", "name", "keyword", "callback", "uid", "type", "no"] + ["token", "user", "username", "email", "password", "sort", "order", "filter", "limit", "offset",
@@ -194,8 +198,16 @@ async def crawl(bases, root: str, rps: float = 4.0, max_pages: int = 8, max_dept
                  and _same_scope(urllib.parse.urlsplit(l).hostname, root_hosts)]
         scripts = [urllib.parse.urljoin(url, m.group(1)) for m in _JS_SRC_RE.finditer(body)]
         forms = [urllib.parse.urljoin(url, m.group(1)) for m in _FORM_RE.finditer(body)]
+        post_forms = []
+        for fm in _FORM_BLOCK_RE.finditer(body):
+            block = fm.group(0)
+            mm = _FORM_METHOD_RE.search(block[:200])
+            method = (mm.group(1) if mm else "get").lower()
+            am = _FORM_ACTION_RE.search(block[:400])
+            post_forms.append({"action": urllib.parse.urljoin(url, am.group(1)) if am else url,
+                               "method": method, "has_token": bool(_CSRF_TOKEN_RE.search(block))})
         out.append({"url": url, "depth": depth, "links": sorted(set(links)),
-                    "scripts": sorted(set(scripts)), "forms": sorted(set(forms))})
+                    "scripts": sorted(set(scripts)), "forms": sorted(set(forms)), "post_forms": post_forms})
         if depth < max_depth:
             for l in links:
                 if "?" not in l and len(queue) < max_pages * 4:

@@ -15,7 +15,7 @@
 
 - **一条流水线，九个阶段**：授权门禁 → 子域名枚举 → DNS 归一 → 存活与指纹 → 端口 → 敏感路径 → 漏洞规则 → **主动渗透验证** → 报告。
 - **纯 Python asyncio 引擎**：macOS / Linux / Windows 开箱即用，不需要 pip 依赖（装了 `nuclei`、`naabu`、`subfinder`、`httpx`、`ffuf`、`yak` 时自动增强覆盖）。
-- **不只是扫描，还会主动验证**：错误型 / 布尔盲注 / 时间盲注 SQL 注入；反射型 XSS（含 polyglot 载荷）；JS 硬编码凭据检测（AWS/GitHub/大模型 key、私钥、JWT…）；arjun 风格参数发现；Wayback 历史 URL 发现；限深同域爬虫；子域名接管检测；验证码页面交给 AI 评估。
+- **不只是扫描，还会主动验证**：错误型 / 布尔盲注 / 时间盲注 SQL 注入；反射型 XSS（含 polyglot 载荷）；**CSRF（无令牌 POST 表单）、目录穿越（/etc/passwd 只读探针）、SSRF（云元数据/回环探针）**；Cookie 属性检查（HttpOnly / Secure / SameSite）；JS 硬编码凭据检测（AWS/GitHub/大模型 key、私钥、JWT…）；arjun 风格参数发现；Wayback 历史 URL 发现；限深同域爬虫；子域名接管检测；验证码页面交给 AI 评估。
 - **克制、防封禁**：令牌桶限速 + 抖动、**遇到 429/WAF 拦截自动降速**、轮换 User-Agent、可选代理池（`RECONFLOW_PROXY` / `RECONFLOW_PROXIES`）、被 WAF 拦时用 sqlmap 风格 tamper 编码重试；每一次被拦都会作为「扫描问题」暴露出来。
 - **扫描中遇到的问题都暴露**：单次扫描和公司资产页都会列出 issues —— 哪些主机有 WAF/CDN（内置 178 家指纹）、哪些请求被限流/拦截、哪些端口疑似被防火墙过滤、哪些验证码没能做 AI 评估。
 - **178 家 WAF/CDN 指纹**、130+ 敏感路径、40+ 内置漏洞规则，每条修复建议中英双语（英文优先、中文补齐）；可选 nuclei / Yakit 增强。

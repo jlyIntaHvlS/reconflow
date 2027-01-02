@@ -27,6 +27,7 @@ class AsyncRateLimiter:
 
     def __init__(self, rps: float = 8.0, jitter: float = 0.15):
         self.rps = max(0.1, float(rps))
+        self._base_rps = self.rps
         self.interval = 1.0 / self.rps
         self.jitter = jitter
         self._next = 0.0
@@ -41,15 +42,17 @@ class AsyncRateLimiter:
         if delay > 0:
             await asyncio.sleep(delay)
 
-    def slow_down(self, factor: float = 0.5, min_rps: float = 0.25):
-        """命中 429 / WAF 拦截时调用：速率减半（下限 min_rps），并让下一次请求等一下。"""
-        self.rps = max(min_rps, self.rps * factor)
+    def slow_down(self, factor: float = 0.5, min_rps: float | None = None):
+        """命中 429 / WAF 拦截时调用：速率减半（下限取基准速率的 30%，至少 1 rps），并短暂冷却。"""
+        floor = min_rps if min_rps is not None else max(1.0, self._base_rps * 0.3)
+        self.rps = max(floor, self.rps * factor)
         self.interval = 1.0 / self.rps
-        self._next = max(self._next, asyncio.get_event_loop().time() + min(10.0, 1.0 / self.rps))
+        self._next = max(self._next, asyncio.get_event_loop().time() + min(4.0, 1.0 / self.rps))
 
-    def speed_up(self, factor: float = 1.1, max_rps: float = 8.0):
-        """连续正常响应后温和恢复速率。"""
-        self.rps = min(max_rps, self.rps * factor)
+    def speed_up(self, factor: float = 1.2, max_rps: float | None = None):
+        """连续正常响应后温和恢复速率（上限回到基准速率）。"""
+        cap = max_rps if max_rps is not None else self._base_rps
+        self.rps = min(cap, self.rps * factor)
         self.interval = 1.0 / self.rps
 
 

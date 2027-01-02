@@ -54,6 +54,9 @@ class Lab(BaseHTTPRequestHandler):
             else:
                 self._send(200, "<html><body>Incorrect username or password</body></html>")
             return
+        if self.path.startswith("/feedback"):
+            self._send(200, "<html><body>Thanks for your feedback</body></html>")
+            return
         self._send(404, "Not Found", "text/plain")
 
     # ------------------------------------------------------------------ TRACE
@@ -78,6 +81,7 @@ class Lab(BaseHTTPRequestHandler):
                             "<h1>Internal Portal</h1><p><a href='/admin/login'>Admin</a></p>"
                             "<p><a href='/search?q=hello'>Search</a></p>"
                             "<p><a href='/waf-search?q=hello'>Protected Search (WAF demo)</a></p>"
+                            "<p><a href='/page?file=about.txt'>Page</a> <a href='/fetch?url=https://example.com'>Fetch</a> <a href='/feedback'>Feedback</a></p>"
                             "<script src='/static/app.js'></script>"
                             "<p>contact: admin@lvh.me (plain HTTP)</p></body></html>")
             return
@@ -120,6 +124,25 @@ class Lab(BaseHTTPRequestHandler):
                             "<input name='captcha' placeholder='请输入验证码'>"
                             "<button>Login</button></form></body></html>")
             return
+        if p == "/page":
+            f = (q.get("file") or [""])[0]
+            if ".." in f or "passwd" in f:
+                self._send(200, "root:x:0:0:root:/root:/bin/sh\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin", "text/plain")
+            else:
+                self._send(200, "<html><body>Page: " + f.replace("<", "&lt;") + "</body></html>")
+            return
+        if p == "/fetch":
+            furl = (q.get("url") or [""])[0]
+            if "169.254.169.254" in furl:
+                self._send(200, "ami-id: i-0abc123\ninstance-id: i-0abc123\nplacement/availability-zone: cn-north-1a", "text/plain")
+            else:
+                self._send(200, "<html><body>Fetched: " + furl.replace("<", "&lt;") + "</body></html>")
+            return
+        if p == "/feedback":
+            self._send(200, "<html><head><title>Feedback</title></head><body><h1>Feedback</h1>"
+                            "<form method='post' action='/feedback'><textarea name='msg'></textarea>"
+                            "<button>Send</button></form></body></html>")
+            return
         if p == "/waf-search":
             # 模拟带 WAF 的搜索接口：解码后的值含单引号 → 403 拦截页；应用做二次解码后拼 SQL → 报错
             raw = (q.get("q") or [""])[0]
@@ -159,7 +182,7 @@ class Lab(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"ok": True}), "application/json")
             return
         if p == "/robots.txt":
-            self._send(200, "User-agent: *\nDisallow: /admin\nDisallow: /search?q=test\nDisallow: /waf-search?q=test\n", "text/plain")
+            self._send(200, "User-agent: *\nDisallow: /admin\nDisallow: /search?q=test\nDisallow: /waf-search?q=test\nDisallow: /page?file=test\nDisallow: /fetch?url=test\n", "text/plain")
             return
         self._send(404, "Not Found", "text/plain")
 
