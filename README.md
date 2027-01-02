@@ -1,169 +1,186 @@
-# ReconFlow · Advanced Security Assessment Platform
+# ReconFlow · External Attack Surface & Exposure Assessment Platform
 
-**Enter a project name and a domain — get a full reconnaissance and vulnerability sweep following international penetration-testing standards, ending in a deliverable assessment report.**
+**Pure-Python security assessment platform: enter a domain → get subdomains, live hosts, ports, sensitive paths, vulnerabilities, active pentest verification and a deliverable report. Self-hosted, cross-platform, zero third-party dependencies.**
 
-The web UI is the single entry point: every scan action is triggered in sequence by the backend as an independent Python stage script; the UI only creates projects, shows live progress and results, and exports reports.
-Everything is pure Python (zero third-party dependencies): external tools enhance coverage when available, and the built-in engine takes over when they are missing.
+`English` · [中文文档](README.zh-CN.md)
 
-*Chinese docs: [README.zh-CN.md](README.zh-CN.md) · UI switches between English / 中文, English by default.*
+[![release](https://img.shields.io/github/v/release/jlyIntaHvlS/reconflow)](https://github.com/jlyIntaHvlS/reconflow/releases/latest)
+[![python](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/)
+[![deps](https://img.shields.io/badge/dependencies-none-brightgreen)](requirements.txt)
+[![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#quick-start)
 
 ---
 
-## 1. Quick start
+## Why ReconFlow
 
-**Launchers — pick your OS (the web UI and the API are identical everywhere)**
+- **One pipeline, nine stages**: authorization gate → subdomain enumeration → DNS normalization → liveness & fingerprint → ports → sensitive paths → vulnerability rules → **active pentest verification** → report.
+- **Pure Python asyncio engine**: runs on macOS / Linux / Windows with no pip packages required (external tools like `nuclei`, `naabu`, `subfinder`, `httpx`, `ffuf`, `yak` add coverage when installed).
+- **Active verification, not just scanning**: error-based, boolean-blind and time-based SQL injection probes; reflected XSS with a polyglot payload; JS hard-coded secret detection (AWS/GitHub/LLM keys, private keys, JWTs…); arjun-style parameter discovery; Wayback history URL discovery; scoped depth-limited crawler; subdomain takeover detection; captcha pages routed to AI for assessment.
+- **Polite by design (anti-ban)**: token-bucket rate limiter with jitter, **adaptive slowdown when 429/WAF blocks are seen**, rotating User-Agents, optional proxy pool (`RECONFLOW_PROXY` / `RECONFLOW_PROXIES`), sqlmap-style tamper encodings retried when a WAF blocks a payload, and every blocked/WAF event surfaced as a scan issue.
+- **Tells you what went wrong**: each scan (single and company) lists *issues seen during the scan* — which hosts are behind a WAF/CDN (178 products fingerprinted via wafw00f rules), which requests got rate-limited or blocked, which ports look firewall-filtered, which captchas could not be AI-assessed.
+- **178 WAF/CDN signatures**, 130+ sensitive-path probes, 40+ built-in vulnerability rules with bilingual remediation advice (English first, Chinese included), nuclei/Yakit enhancement when available.
+- **AI assistant built in**: connect OpenAI, DeepSeek, Qwen (DashScope), Zhipu, Moonshot, OpenRouter, Ollama or any OpenAI-compatible endpoint; scheduled per-company inspection reports and AI captcha assessment.
+- **Company assets view**: record company domains, scan them on demand, track added/removed assets between scans, keep company scans separate from single scans.
+- **Everything in SQLite** (`data/reconflow.db`) with automatic online backups (`data/backups/`), bilingual UI (English default / 中文), per-feature switches in Settings.
+- **Local vulnerable lab** bundled for self-testing (`lab/vuln_lab.py`) — every rule class is verified against it.
 
-| OS | One-time install | Daily use |
+---
+
+## Quick start
+
+### Option A — download a release (fastest)
+
+1. Grab the latest **ReconFlow release package** from [Releases](https://github.com/jlyIntaHvlS/reconflow/releases/latest) and unzip it.
+2. Start the launcher for your OS (or just run `python3 app/server.py 8848`).
+3. Open <http://127.0.0.1:8848/> — enter a project name, your **owned/authorized** domain, pick a profile, tick authorization, start scanning.
+
+```bash
+python3 -m pip install -r requirements.txt   # optional: stdlib only, nothing to install
+python3 app/server.py 8848                   # manual start (binds 127.0.0.1 only)
+```
+
+### Option B — launchers (one-time install)
+
+| OS | Install | Daily use |
 | --- | --- | --- |
-| macOS | `bash platforms/macos/build-app.sh` | menu-bar radar icon: Open platform · Start / Stop / Restart service · log · Launch at login · `open "reconflow://open"` · `reconflow open\|status\|restart\|stop` |
-| Linux | `bash platforms/linux/install.sh` (add `--autostart` to start the service at login) | app menu → **ReconFlow** · `reconflow open\|start\|stop\|restart\|status\|logs` |
-| Windows | `powershell -ExecutionPolicy Bypass -File platforms\windows\install.ps1` (add `-Login` to run the tray at login) | Start Menu / Desktop **ReconFlow** tray icon (green = running): Open platform · Start / Stop / Restart · log · `ReconFlow.ps1 -Action status` |
+| macOS | `bash platforms/macos/build-app.sh` | menu-bar app: Open platform · Start / Stop / Restart · logs · Launch at login · `reconflow open\|status\|restart\|stop` |
+| Linux | `bash platforms/linux/install.sh` (`--autostart` optional) | app menu → **ReconFlow** · `reconflow open\|start\|stop\|restart\|status\|logs` |
+| Windows | `powershell -ExecutionPolicy Bypass -File platforms\windows\install.ps1` (`-Login` optional) | Start Menu / Desktop **ReconFlow** tray icon · `ReconFlow.ps1 -Action status` |
 
-Every launcher only needs Python 3.9+: it starts `app/server.py 8848` in the background, waits for `/api/health`, then opens `http://127.0.0.1:8848/`.
+Every launcher only needs Python 3.9+; it starts `app/server.py 8848` in the background, waits for `/api/health`, then opens the UI.
 
-1. In the sidebar enter a **project name** and **target domain**, pick a profile, tick **authorization confirmation**, then click **Start scan**.
-2. The main area shows the 8-stage pipeline, live scan logs, asset and risk statistics. When done, open the HTML report or download Markdown / JSON on the **Report** tab.
-3. Click any stage card or stat card to jump to its filtered list; every finding row shows its solution inline.
-4. Open **Settings** to connect an AI provider (OpenAI, DeepSeek, Qwen/DashScope, Zhipu, Moonshot, OpenRouter, Ollama or any OpenAI-compatible endpoint) and to switch individual scan features on/off (passive intel, DNS brute force, port scan, path probing, rule engine, nuclei, Yakit). On the **Company assets** page, enable **Periodic AI inspection** (6h / 12h / 24h / 72h / weekly) and confirm — the model writes a short inspection report from each company's inventory, scan delta and findings. Projects in the sidebar can be deleted with the × button; company-owned scans are kept out of the single-scan list.
+### Option C — local lab (try before you scan)
 
-Manual start without any launcher: `python3 app/server.py 8848` (port can be changed; auto-increments if busy). The service listens on `127.0.0.1` only.
-
-> macOS note: the repo lives at `~/reconflow` with a symlink at `~/Documents/GitHub/reconflow`, because macOS blocks background processes from reading the real Documents folder.
+```bash
+python3 lab/vuln_lab.py --port 8081   # intentionally vulnerable demo target on 127.0.0.1
+# then scan "lvh.me" in the UI (resolves to 127.0.0.1 on most systems) or 127.0.0.1 only via lab flag
+```
 
 ### Profiles
 
-| Profile | Best for | Subdomains | Ports | Paths | Vulnerability checks |
+| Profile | Best for | Subdomains | Ports | Paths | Checks |
 | --- | --- | --- | --- | --- | --- |
-| Quick check | Fast exposure overview | Passive intel | 12 high-risk ports | Top 40 | Built-in rules |
-| Standard (default) | Regular external exposure review | Passive intel + DNS brute force | 40 high-risk/common ports | Full 130+ | Built-in rules + nuclei (if installed) |
-| Deep scan | Full asset mapping | All sources + longer timeouts | 1–1024 + extra ports | Full | Built-in rules + nuclei |
+| Quick | fast exposure overview | passive intel | 12 high-risk ports | top 40 | built-in rules |
+| Standard (default) | regular external exposure review | passive + DNS brute | 40 common/high-risk ports | full 130+ | built-in rules + nuclei (if installed) |
+| Deep | full asset mapping | all sources + longer timeouts | 1–1024 + extras | full | built-in rules + nuclei |
 
-Rate, concurrency, timeouts and target caps are bounded per profile. A task can be **stopped** at any time; findings gathered so far are kept.
-
----
-
-## 2. Pipeline and check mapping (stage 0 = authorization gate, stages 1–8 = scan stages)
-
-| # | Stage | Main actions | Security check |
-| --- | --- | --- | --- |
-| 0 | Authorization gate | Mandatory authorization tick, root-domain scope lock, reject private/loopback, toolchain self-check | Authorization & scope definition |
-| 1 | Subdomain enumeration | subfinder, CT logs, HackerTarget, RapidDNS, Anubis, DNS dictionary brute force, wildcard detection, smart ranking & resolution validation | Internet exposure mapping, shadow asset discovery |
-| 2 | DNS normalization | A/CNAME/NS/MX/TXT, AXFR probe, C-segment clustering, CDN detection | Asset inventory, attack-path prediction |
-| 3 | Liveness & fingerprint | httpx + built-in dual-protocol HTTP probe, title/status/headers, Wappalyzer-style fingerprint, Shodan-compatible favicon hash, TLS/certificate check | Web asset identification, fingerprint DB, transport security |
-| 4 | Ports & services | nmap/naabu preferred, built-in TCP connect + banner fallback, service mapping | Port scan, service identification, high-risk port reduction |
-| 5 | Sensitive paths | ffuf preferred, built-in concurrent probe + soft-404 filtering, 130+ curated paths | Sensitive info cleanup, unauthorized access, admin panel exposure |
-| 6 | Vulnerability checks | Built-in rule engine + optional nuclei (severity-limited; excludes dos/fuzz/bruteforce/headless) | Vuln scan, pentest, baseline checks, credential-entry review |
-| 7 | Yakit native enhancement | Calls Yak native risk scripts via the bridge stage; NDJSON events merged into findings and reports; skipped gracefully if the Yak engine is absent | Yakit/Yaklang capability fusion |
-| 8 | Report generation | Risk rating, evidence chain, remediation advice, priority, HTML/MD/JSON output | Scope & result attachments, remediation loop |
-
-### Built-in coverage (40+ rules)
-
-- **Internet exposure**: high-risk ports (Redis/ES/Docker API/RDP/SMB/databases…), shadow/test/default pages, admin panels and login entries
-- **Unauthorized access**: Actuator/HeapDump, Swagger, Druid, Nacos, Jenkins, Tomcat Manager, WebLogic console, phpMyAdmin, Solr, ES `_cat`, Kibana, Grafana, MinIO
-- **Information disclosure**: `.env`/`.git`/`web.config`/backup archives/database dumps, page secrets & credential patterns, directory listing, stack traces, phpinfo
-- **Security misconfiguration**: CSP/HSTS/X-Frame-Options/nosniff/Referrer-Policy, cookie flags, wildcard CORS, dangerous HTTP methods, version disclosure
-- **Known high-risk components**: fingerprint → version matching (Apache 2.4.49/2.4.50, Struts2, ThinkPHP, WebLogic, Jenkins, Confluence, ProxyLogon, Spring4Shell, Shiro, Nacos, Weaver/Seeyon/Yonyou, etc.), marked "suspected — needs verification"
-- **Transport & certificates**: expired/expiring/self-signed certs, TLS 1.0/1.1, plaintext HTTP exposure
-- **DNS & resolution**: subdomain takeover hints (CNAME to cloud provider without A record), DNS wildcard, open AXFR
-
-Every finding carries: severity (Critical/High/Medium/Low/Info), category, asset & URL, rule ID, CVE/CWE/OWASP mapping, description, **evidence**, **remediation** (English + Chinese), confidence (confirmed/suspected), CVSS reference.
+Rate, concurrency, timeouts and target caps are bounded per profile; tasks can be cancelled at any time and partial findings are kept.
 
 ---
 
-## 3. Architecture
+## What's inside
 
-```
-UI (single page) ──HTTP API──> Platform server ──> SQLite (projects / tasks / assets / ports / vulns / logs / stages)
-                                    │
-                                    └─> Orchestrator: spawns the 8 stage scripts in order
-                                              │ stdout NDJSON event stream
-                                              └─> persisted live + progress/logs pushed to the UI
-```
+### 9-stage pipeline
 
-- **Zero third-party dependencies**: Python stdlib only (`http.server`/`sqlite3`/`urllib`/`ssl`/`socket`/`concurrent.futures`) — double-click and go.
-- **Scripted stages**: each stage is a standalone script under `stages/` taking `--work/--target/--profile/--stage` and emitting NDJSON events; the orchestrator handles timeouts, cancellation and error isolation (one failed stage doesn't block the rest).
-- **Adaptive toolchain**: `subfinder`/`httpx`/`ffuf`/`nmap`/`naabu`/`nuclei`/`yak`/`dig` are used when present; otherwise pure-Python fallbacks keep results gap-free.
-- **Persistence**: SQLite WAL stores tasks, assets, ports, findings, logs and stage state — reloads survive; a project can be re-scanned to compare.
-- **Company assets**: add a company with many root domains; periodic scans (off / daily / weekly) keep a rolling inventory and mark every added asset with a red `+` and every removed asset in a dedicated "Removed assets" list.
+| # | Stage | What it does |
+| --- | --- | --- |
+| 0 | Authorization gate | mandatory authorization tick, root-domain scope lock, rejects private/loopback targets, toolchain check |
+| 1 | Subdomain enumeration | subfinder, CT logs, HackerTarget, RapidDNS, AnubisDB, DNS dictionary brute force (asyncio, rate-limited), wildcard detection with IP-fingerprint filtering |
+| 2 | DNS normalization | A/CNAME/NS/MX/TXT, AXFR probe, C-segment clustering, CDN detection, **DNS-over-HTTPS fallback** when local DNS is filtered |
+| 3 | Liveness & fingerprint | httpx + built-in dual-protocol HTTP probe, titles/headers, Wappalyzer-style fingerprints, favicon hash, TLS/certificate check, **WAF fingerprinting (178 products)** |
+| 4 | Ports & services | nmap/naabu preferred, built-in asyncio TCP probe + banner fallback; filtered ports reported as firewall issues |
+| 5 | Sensitive paths | ffuf preferred, built-in asyncio probe with soft-404 baseline; non-standard web ports included; 130+ curated paths |
+| 6 | Vulnerability checks | 40+ built-in rules, CORS / open-redirect / optional default-credential checks, **subdomain takeover** (can-i-take-over-xyz fingerprints), optional nuclei (severity-limited, excludes dos/fuzz/bruteforce) |
+| 7 | Active pentest | SQLi (error / boolean-blind / time-blind), reflected XSS (script + polyglot), JS secret & endpoint extraction, parameter discovery, Wayback CDX URLs, scoped crawler, captcha detection → **AI captcha assessment**; **adaptive slowdown + tamper-encoding retry when a WAF blocks** |
+| 8 | Yakit + report | optional Yak native scripts; HTML / Markdown / JSON report with evidence, bilingual remediation (EN first), severity and priority |
 
-### Layout
+### Scan issues (problems are first-class output)
 
-```
-app/        platform server, data layer, orchestrator, static UI (index.html / app.js / style.css)
-engine/     shared engine lib, fingerprint DB & CVE map, vulnerability rules
-stages/     8 standalone stage scripts (all scan actions run here)
-yak/        6 runnable Yakit/Yaklang native scripts (.yak)
-docs/yakit/ Yakit official-documentation notes, syntax/API cheat sheets and integration guide
-wordlists/  subdomain, sensitive-path and general path dictionaries
-tests/      stdlib unittest regression suite (`python3 -m unittest discover -s tests -v`)
-docs/       integration notes (see docs/YAK-INTEGRATION.md for Yakit / Yaklang mapping)
-data/       SQLite database (not committed)
-output/     per-task raw artifacts and reports (not committed)
-```
+Every scan records an `issues` list shown in the single-scan view and aggregated on the company assets page:
 
----
+- `waf` — host is behind a WAF / protection product (name from signature DB)
+- `blocked` — our request got HTTP 429 / WAF block page (rate limit or IP block) — the limiter slows down automatically
+- `firewall` — all probed ports timed out, likely firewall-filtered
+- `captcha` — captcha found but AI assessment was not possible
 
-## 3.1 Yakit documentation & scripts
+### Pentest & discovery details
 
-The repo ships the Yakit/Yaklang assets for Yakit-native scanning, not just the Python engine:
+- **SQL injection**: quote + sqlmap-style error oracles (`EXTRACTVALUE`, `GTID_SUBSET`), boolean-blind (`'1'='1` vs `'1'='2` response length delta), time-blind (`SLEEP(2)` delay vs baseline). Conservative: blind probes limited to the first 8 URLs, non-destructive payloads only.
+- **XSS**: `<script>` payload then XSStrike-style polyglot `'"><svg/onload=…>`; only counted when the response is HTML and the payload appears unescaped.
+- **WAF bypass check**: when the plain payload is blocked, tamper encodings (space2comment, randomcase, charencode, double-urlencode) are retried; success raises `RF-SQLI-04 WAF bypassable via tamper encoding`.
+- **Secret detection**: private key blocks, AWS AKIA, GitHub tokens, OpenAI/LLM keys, Google API keys, Alibaba/Tencent keys, Stripe/Slack tokens, JWTs, hard-coded passwords/API keys in JS.
+- **Anti-ban controls**: shared token-bucket limiter (rps + 15% jitter), per-host concurrency caps, `AsyncRateLimiter.slow_down()/speed_up()`, rotating UA pool, `RECONFLOW_PROXY` / `RECONFLOW_PROXIES` proxy pool, optional `RECONFLOW_SPOOF_XFF=1`, exponential backoff helper, and a `blocked` issue for every block observed.
 
-- `docs/yakit/00` official documentation index + capability-to-stage map (all entries link to yaklang.com / yaklang.io / official GitHub)
-- `docs/yakit/01` Yaklang syntax cheat sheet
-- `docs/yakit/02` plugin system and `cli` parameter -> GUI form mapping
-- `docs/yakit/03` security API cheat sheet (`subdomain` / `servicescan` / `poc` / `risk` / `yakit` / `nuclei`)
-- `docs/yakit/04` integration guide, event protocol, verified pitfalls and boundaries
-- `yak/reconflow_scan.yak` one-click plugin for the Yakit GUI (auto-generated form, progress bars, tables, pie chart, native risks)
-- `yak/10~50` five standalone scripts mirroring the platform stages
+### AI assistant
 
-Run them either in the Yakit client (create a "Yak native module" plugin, paste the source) or from the engine:
+- Settings → AI: provider preset (OpenAI, DeepSeek, Qwen/DashScope, Zhipu, Moonshot, OpenRouter, Ollama, custom OpenAI-compatible), base URL, model, API key; **Test connection** button.
+- Company assets page: enable **periodic AI inspection** (6 / 12 / 24 / 72 / 168 hours), confirm, run now or scheduled; the report is generated in one language (EN or 中文) from the company's inventory, scan delta and findings.
+- Captcha pages found by stage 7 are sent to the configured AI for type/strength/automation-test advice.
 
-```bash
-yak yak/reconflow_scan.yak --target example.com --profile standard
-```
+### Platform
 
-When the `yak` engine is installed, the Yakit stage (stage 7) calls `yak/50_vuln_rules.yak` through `stages/08_yakit.py` and bridges its NDJSON events into the platform, merging findings into `vulns.json` / `summary.json` so the UI and all three report formats stay consistent. Without the engine the stage is skipped without affecting the rest of the checklist.
+- **Company assets**: add company domains, run scans from the company page, see active assets and **added/removed changes** between scans, plus recent issues and AI reports; company scans never appear in the single-scan list.
+- **Feature switches** (Settings): passive intel, DNS brute force, port scan, path probing, rule engine, nuclei, Yakit, Python asyncio engine, default credential probe (opt-in, off by default), pentest, AI captcha assessment, discovery (Wayback / JS / param discovery).
+- **Bilingual UI** (English default, switch to 中文), English-first remediation text with Chinese fallback.
+- **Storage**: SQLite (`data/reconflow.db`) for projects, tasks, assets, ports, vulns, logs, stage data, issues, settings, AI reports; background online backups in `data/backups/`; orphaned tasks recovered on startup.
+- **Launchers** for macOS (menu bar), Linux (desktop entry + CLI), Windows (tray + PowerShell/VBS).
 
 ---
 
-## 4. Security & compliance
+## Credits — projects we learned from
 
-- **Only for targets you own or have written authorization for.** The UI requires the authorization tick and the server re-validates it explicitly on every launch (missing `authorized: true` is rejected); tasks refuse to start otherwise.
-- Local API hardening: state-changing requests must be `application/json` with a same-host `Origin` if present (blocks cross-site form/CSRF requests), responses carry `nosniff` / `X-Frame-Options: SAMEORIGIN` / `Referrer-Policy: no-referrer`, and the server binds `127.0.0.1` only.
-- Scope lock: every target must be the root domain or its subdomains (and their resolved IPs); private/loopback/reserved addresses are rejected by default to prevent SSRF into internal networks or scope creep.
-- All actions are **harmless black-box probes**: no exploitation, no password brute force, no DoS, no destructive payloads; if nuclei is enabled, dangerous template tags are excluded.
-- Suspected findings must be verified manually by a security engineer; the report is not a guarantee of target security.
-- Credentials travel only via environment variables and are never written to the repo or logs.
+ReconFlow stands on the shoulders of the open-source security community. Techniques adopted (with study notes in [`docs/LEARNING_LOG.md`](docs/LEARNING_LOG.md)):
 
----
-
-## 5. FAQ
-
-| Symptom | Explanation |
+| Project | What we adopted |
 | --- | --- |
-| No external tools installed | The built-in Python engine completes all 8 stages; only passive-intel/template coverage is a bit smaller |
-| Many subdomains but few alive | Passive sources include CT-log noise; the engine ranks by value and validates resolution — filter by kind on the Assets tab |
-| Want it faster | Pick "Quick check", or hit "Stop" mid-task; findings so far are kept |
-| Report won't open | It exists only after task completion; or open `output/<task dir>/report.html` directly |
-| Port in use | The server auto-increments the port and prints the actual URL in the terminal |
+| [enableSecurity/wafw00f](https://github.com/enableSecurity/wafw00f) | 179 plugins parsed into 178 WAF/CDN signatures (header / cookie / body rules) → `engine/data/waf_signatures.json` + `engine/waf.py` |
+| [sqlmapproject/sqlmap](https://github.com/sqlmapproject/sqlmap) | error-based oracles (`EXTRACTVALUE`, `GTID_SUBSET`), boolean-blind and time-blind probe design; **86 tamper scripts** → 4 tamper encodings + retry-on-block (`engine/evasion.py`) |
+| [s0md3v/XSStrike](https://github.com/s0md3v/XSStrike) | context-aware payload generation, polyglot XSS payload, encoder idea |
+| [swisskyrepo/PayloadsAllTheThings](https://github.com/swisskyrepo/PayloadsAllTheThings) | SQLi error/boolean/time payload patterns, WAF-bypass notes |
+| [0xInfection/Awesome-WAF](https://github.com/0xInfection/Awesome-WAF) | evasion techniques: proxy rotation, mixed/double encoding, comments & case obfuscation |
+| [EdOverflow/can-i-take-over-xyz](https://github.com/EdOverflow/can-i-take-over-xyz) | 25 subdomain-takeover fingerprints → `engine/takeover.py`, rule `RF-TAKEOVER` |
+| [trufflesecurity/trufflehog](https://github.com/trufflesecurity/trufflehog) · [gitleaks/gitleaks](https://github.com/gitleaks/gitleaks) | high-confidence secret regexes (AWS/GitHub/LLM keys, private keys, JWT, API key assignments) |
+
+
+| [GerbenJavado/LinkFinder](https://github.com/GerbenJavado/LinkFinder) | 5-branch endpoint regex ported verbatim (`discovery._LINKFINDER_RE`) |
+| [003random/getJS](https://github.com/003random/getJS) | `script[src]` + lazy `data-src` extraction, resolve/filter pipeline idea |
+| [hakluke/hakrawler](https://github.com/hakluke/hakrawler) | `<form action>` extraction, in-scope host filter regex, crawl timeout handling |
+| [s0md3v/Arjun](https://github.com/s0md3v/Arjun) | common-parameter reflection discovery (arjun-lite) |
+| [gau](https://github.com/lc/gau) / Wayback CDX | historical URL discovery via CDX API (1 request per domain) |
+
+**Recon ecosystem**
+
+| [projectdiscovery/katana](https://github.com/projectdiscovery/katana) | in-scope, depth-limited, URL-hash-deduplicated mini crawler (`discovery.crawl`) |
+| [projectdiscovery/dnsx](https://github.com/projectdiscovery/dnsx) | wildcard auto-filtering idea, DNS-over-HTTPS fallback (`common.doh_resolve`) |
+| [projectdiscovery/tlsx](https://github.com/projectdiscovery/tlsx) | TLS/certificate inspection fields |
+| [projectdiscovery/cdncheck](https://github.com/projectdiscovery/cdncheck) | CDN/WAF recognition data |
+| [projectdiscovery/nuclei](https://github.com/projectdiscovery/nuclei) · [nuclei-templates](https://github.com/projectdiscovery/nuclei-templates) | template engine integration, severity-limited template runs |
+| [projectdiscovery/subfinder](https://github.com/projectdiscovery/subfinder) · [httpx](https://github.com/projectdiscovery/httpx) · [naabu](https://github.com/projectdiscovery/naabu) | used as optional engines, passive sources and probe fields |
+| [ffuf/ffuf](https://github.com/ffuf/ffuf) · [epi052/feroxbuster](https://github.com/epi052/feroxbuster) · [maurosoria/dirsearch](https://github.com/maurosoria/dirsearch) | rate/delay/auto-calibration ideas, soft-404 baseline filtering extending wordlists |
+| [lissy93/web-check](https://github.com/lissy93/web-check) | all-in-one exposure checklist & clear evidence presentation |
+| [Yakit](https://github.com/yaklang/yakit) / Yaklang | native risk scripts via bridge stage (optional) |
 
 ---
 
-## 6. UI language
+## Architecture & layout
 
-The interface defaults to **English**; use the `中文` / `EN` button in the top-right corner to switch (the choice is remembered in `localStorage` under `rf-lang`).
-
-## 8. Python-only engine, SQLite storage and the local lab
-
-- **All scanning / brute force / pentest checks are pure Python** (`engine/async_scan.py`, `engine/extra_checks.py`). They use asyncio with a global token-bucket rate limiter (plus jitter), per-host concurrency caps and soft-404 baselining, so a scan stays polite and does not get the scanner IP banned. External binaries (nmap/naabu/httpx/ffuf/nuclei) are optional; the "Python asyncio engine" feature switch is on by default.
-- **All stage results are stored in SQLite** (`data/reconflow.db`, table `stage_data`), so the platform behaves the same on macOS, Windows and Linux; only rendered reports stay on disk under `output/`.
-- **Local vulnerable lab** for practice: `python3 lab/vuln_lab.py --port 8081` (binds 127.0.0.1 only) then scan `lvh.me` — it exposes `.git`, `.env`, backups, actuator/heapdump, WEB-INF, phpinfo, CORS reflection, open redirect and a default `admin/admin` login.
-
-## 9. Install (one command)
-
-ReconFlow is pure Python (standard library only) — **no third-party packages are needed**. To satisfy the install step in one command:
-
-```bash
-python3 -m pip install -r requirements.txt
+```
+app/        stdlib HTTP server + SQLite data layer + orchestrator + AI client + bilingual UI (app/static)
+stages/     01_subdomain 02_dns 03_alive 04_ports 05_paths 06_vulns 07_report 08_yakit 09_pentest
+engine/     common (HTTP/DNS/TLS/probe), async_scan (asyncio primitives), discovery, pentest, evasion,
+            waf, takeover, extra_checks, fingerprint, vuln_rules, fix_en, data/{waf_signatures,takeover}.json
+lab/        vulnerable local lab (self-test target)
+platforms/  macOS (menu bar app), linux (install.sh), windows (ps1/vbs)
+wordlists/  subdomain / path dictionaries;  yak/  Yak scripts;  tests/  unittest suite;  docs/  study notes
 ```
 
-Optional external binaries (all optional, the pure-Python engine covers them): `nuclei`, `naabu`, `subfinder`, `httpx`, `ffuf`, `yak`.
+- API: `GET /api/health`, `/api/state`, `/api/settings`, `/api/tasks/<id>` (+ `/assets /ports /vulns /logs /issues /report`), `/api/companies/<id>` (+ `/ai`, `/ai/run`), `POST /api/projects`, `/api/settings`, `/api/settings/test`, `DELETE /api/projects/<id>`.
+- Event protocol between orchestrator and stages: NDJSON (`log`, `record`, `stat`, `progress`, `action`, `report`, `error`, `issue`).
+
+---
+
+## Security & legal
+
+- ReconFlow enforces an **authorization confirmation** on every project and validates that the target is in scope; it refuses private/loopback targets unless the bundled local lab is explicitly used for testing.
+- **Only scan domains you own or are explicitly authorized in writing to test.**
+- Active verification payloads are detection-only and non-destructive (no data extraction, no denial of service); brute-force-style probing uses the bundled wordlists and should only target authorized assets.
+- Observed blocks are recorded and the limiter backs off; respect rate limits and the law.
+
+## FAQ
+
+- **Missing external tools?** Not required — the built-in asyncio engine covers all stages; install `nuclei`, `naabu`, `subfinder`, `httpx`, `ffuf`, `yak` for extra coverage.
+- **Service not reachable?** Check `reconflow status` / `logs` (macOS: `~/Library/Logs/ReconFlow/service.log`); default port 8848.
+- **Data reset?** Stop service and restore from `data/backups/reconflow-*.db`.
+- **Yakit docs**: see [`docs/yakit/`](docs/yakit/) and [`docs/YAK-INTEGRATION.md`](docs/YAK-INTEGRATION.md).
+
+*Built with Python's standard library, asyncio and respect for the people who wrote the tools we learned from.*
