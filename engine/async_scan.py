@@ -41,6 +41,17 @@ class AsyncRateLimiter:
         if delay > 0:
             await asyncio.sleep(delay)
 
+    def slow_down(self, factor: float = 0.5, min_rps: float = 0.25):
+        """命中 429 / WAF 拦截时调用：速率减半（下限 min_rps），并让下一次请求等一下。"""
+        self.rps = max(min_rps, self.rps * factor)
+        self.interval = 1.0 / self.rps
+        self._next = max(self._next, asyncio.get_event_loop().time() + min(10.0, 1.0 / self.rps))
+
+    def speed_up(self, factor: float = 1.1, max_rps: float = 8.0):
+        """连续正常响应后温和恢复速率。"""
+        self.rps = min(max_rps, self.rps * factor)
+        self.interval = 1.0 / self.rps
+
 
 # ------------------------------------------------------------------ TCP ports
 async def tcp_probe(host: str, port: int, timeout: float = 1.5):

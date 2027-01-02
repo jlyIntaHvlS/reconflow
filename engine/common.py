@@ -313,17 +313,33 @@ def http_fetch(url: str, timeout: float = 6.0, method: str = "GET", headers: dic
     """返回 {ok,url,status,headers,body,length,ip,elapsed,error,title,server}。"""
     out = {"ok": False, "url": url, "status": 0, "headers": {}, "body": "", "length": 0,
            "ip": "", "elapsed": 0.0, "error": "", "title": "", "server": ""}
-    hdrs = {"User-Agent": UA, "Accept": "*/*", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-            "Connection": "close"}
+    try:
+        import evasion as _ev
+        _ua = _ev.pick_ua()
+        hdrs = _ev.stealth_headers({"Accept": "*/*"})
+        hdrs["User-Agent"] = _ua
+    except Exception:
+        hdrs = {"User-Agent": UA, "Accept": "*/*", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                "Connection": "close"}
     if headers:
         hdrs.update(headers)
     req = urllib.request.Request(url, data=None, headers=hdrs, method=method)
     t0 = time.time()
     try:
-        opener = urllib.request.build_opener(
+        _handlers = [
             urllib.request.HTTPSHandler(context=_insecure_ssl_context()),
             _NoRedirect() if not follow else urllib.request.HTTPRedirectHandler(),
-        )
+        ]
+        try:
+            import evasion as _ev2
+            _px = _ev2.proxies()
+            if _px:
+                # 支持 RECONFLOW_PROXY / RECONFLOW_PROXIES（逗号分隔）轮换出口 IP（替换代理被封的应对）
+                _p = _px[int(time.time() * 1000) % len(_px)]
+                _handlers.append(urllib.request.ProxyHandler({"http": _p, "https": _p}))
+        except Exception:
+            pass
+        opener = urllib.request.build_opener(*_handlers)
         with opener.open(req, timeout=timeout) as r:
             raw = r.read(body_limit + 1)
             ip = ""

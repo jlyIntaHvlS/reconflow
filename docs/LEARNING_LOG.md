@@ -107,3 +107,18 @@
 - DB 防丢：`db.backup_db()` 用 sqlite3 backup API 在线备份到 `data/backups/reconflow-时间戳.db`（保留 15 份），server 启动时备份 + 每 6 小时后台备份；实测重启后生成 reconflow-20270102-092249.db。
 - 疑点记录：08:25:39 出现 3 个属于旧项目（8/9/10）的失败任务、且 DB 回到 00:46 快照 → 怀疑是残留旧进程/旧快照写回；已加在线备份 + 启动 recover_orphans，并在任务 33 验证取消流程（cancelled）正常。
 - 回归：靶场 standard 档 22 条风险（SQLi×2、XSS×2、JS 硬编码凭据、AI 验证码评估）+ 新 action「范围爬取（限深/去重）」「参数发现」「JS 接口与密钥提取」均出现。
+
+## 2027-01-02 09:32 · 第 9 轮 · 反封禁 / WAF 绕过专题（sqlmap tamper 86 个脚本 · XSStrike encoders · Awesome-WAF Evasion · ffuf 限速参数）
+
+学到的关键点：
+- sqlmap `tamper/` 共 86 个脚本：space2comment（空格→/**/）、randomcase（关键字大小写随机）、charencode（全 URL 编码）、double encode、versionedkeywords、modsecurity 系列等——同类 WAF 规则就是被这些编码变体绕过的。
+- XSStrike `core/encoders.py` 只有 9 行（base64 自动判方向），但思路是「按上下文/编码变换载荷」。
+- 0xInfection/Awesome-WAF「Evasion Techniques」：始终用代理（IP 封了换出口）、混合编码/双重编码、注释混淆、大小写、HTML 数字实体、`\u` 转义、通配符混淆；README 推荐 SQLMap Tamper、WhatWaf、gotestwaf。
+- ffuf 参数：`-rate` 每秒请求数、`-p` 请求间随机延迟、`-ac/-acc/-ach` 自动校准软 404 过滤（我们 dir_fuzz 已有基线思路）。
+
+落地成功能：
+- 新建 `engine/evasion.py`：UA_POOL 随机 UA、`stealth_headers()`、`proxies()`（RECONFLOW_PROXY / RECONFLOW_PROXIES 逗号分隔轮换出口）、可选 `RECONFLOW_SPOOF_XFF=1` 附加内网 X-Forwarded-For、tamper 编码 `t_space2comment / t_randomcase / t_charencode / t_double_urlencode` + `tamper_variants()`、`Backoff` 指数冷却。
+- `common.http_fetch`：默认随机 UA（来自 UA_POOL）+ 若配置了 RECONFLOW_PROXY 则走代理（轮换）。
+- `async_scan.AsyncRateLimiter`：新增 `slow_down()`（速率减半、下限 0.25 rps、冷却）与 `speed_up()`（连续正常 15 次后温和恢复）。
+- `pentest.probe_urls`：每次响应都过 `waf.blocked()`，被拦就自动降速 + 记一条 `blocked` issue（每主机一次）；SQL 错误型载荷被 WAF 拦截时自动用 tamper 变体重试，绕过成功 → 新规则 `RF-SQLI-04「WAF 可被 tamper 编码绕过」`（严重）。
+- 靶场新增 `/waf-search?q=`：解码后含单引号 → 403 拦截页（模拟 WAF），二次解码后拼 SQL → 报错。实测 standard 档：25 条风险，其中 RF-SQLI-04 ×2（tamper=charencode 绕过）、issues 里出现 `blocked`「HTTP 403 拦截页（已自动降速并尝试 tamper 编码）」。

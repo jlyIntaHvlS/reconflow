@@ -77,6 +77,7 @@ class Lab(BaseHTTPRequestHandler):
             self._send(200, "<html><head><title>Vuln Lab</title></head><body>"
                             "<h1>Internal Portal</h1><p><a href='/admin/login'>Admin</a></p>"
                             "<p><a href='/search?q=hello'>Search</a></p>"
+                            "<p><a href='/waf-search?q=hello'>Protected Search (WAF demo)</a></p>"
                             "<script src='/static/app.js'></script>"
                             "<p>contact: admin (plain HTTP)</p></body></html>")
             return
@@ -119,6 +120,20 @@ class Lab(BaseHTTPRequestHandler):
                             "<input name='captcha' placeholder='请输入验证码'>"
                             "<button>Login</button></form></body></html>")
             return
+        if p == "/waf-search":
+            # 模拟带 WAF 的搜索接口：解码后的值含单引号 → 403 拦截页；应用做二次解码后拼 SQL → 报错
+            raw = (q.get("q") or [""])[0]
+            if "'" in raw:
+                self._send(403, "<html><body><h1>Request blocked</h1><p>Blocked by WAF: SQL injection detected</p></body></html>")
+                return
+            q2 = raw
+            for _ in range(2):
+                q2 = urllib.parse.unquote(q2)
+            if "'" in q2:
+                self._send(200, "<html><body><h1>Database error</h1>You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near line 1</body></html>")
+                return
+            self._send(200, "<html><head><title>Protected Search</title></head><body><h1>Results for: " + raw.replace("<", "&lt;") + "</h1></body></html>")
+            return
         if p == "/search":
             q = (q.get("q") or [""])[0]
             if "'" in q or '"' in q:  # 模拟 SQL 报错（教学用）
@@ -144,7 +159,7 @@ class Lab(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"ok": True}), "application/json")
             return
         if p == "/robots.txt":
-            self._send(200, "User-agent: *\nDisallow: /admin\nDisallow: /search?q=test\n", "text/plain")
+            self._send(200, "User-agent: *\nDisallow: /admin\nDisallow: /search?q=test\nDisallow: /waf-search?q=test\n", "text/plain")
             return
         self._send(404, "Not Found", "text/plain")
 
