@@ -175,6 +175,29 @@ else:
     action("TLS 证书核查", "内置 TLS 检测", "skipped", "档位未启用")
 save_data(work, "tls.json", tls_rows)
 
+# 证书 SAN 子域扩展（tlsx 思路）：SAN 里出现范围内的新主机 → 并入 hosts.json 并记为资产
+try:
+    _known = {h.get("host") for h in hosts} | {r.get("host") for r in alive}
+    _san_new = []
+    for t in tls_rows:
+        for san in (t.get("san") or []):
+            if san and san not in _known and common.in_scope(san, root):
+                _known.add(san)
+                _san_new.append({"host": san, "ips": common.resolve_v4(san, timeout=1.5), "cname": "",
+                                 "source": "TLS 证书 SAN", "cdn": "", "cclass": ""})
+    if _san_new:
+        hosts.extend(_san_new)
+        save_data(work, "hosts.json", hosts)
+        for hrow in _san_new:
+            record("asset", {"kind": "subdomain", "value": hrow["host"], "source": "TLS 证书 SAN"})
+        log("ok", f"证书 SAN 发现 {len(_san_new)} 个新子域：{', '.join(h['host'] for h in _san_new[:5])}")
+        action("证书 SAN 子域扩展", "内置 TLS 检测", "done", f"{len(_san_new)} 个新主机")
+    else:
+        action("证书 SAN 子域扩展", "内置 TLS 检测", "done", "无新主机")
+    stat("san_subdomains", len(_san_new), "alive")
+except Exception as e:
+    log("warn", f"证书 SAN 扩展异常：{str(e)[:100]}")
+
 # WAF / 防火墙指纹 → 记为「扫描遇到的问题」（单次扫描与公司资产页都会展示）
 try:
     from common import issue as _issue

@@ -33,7 +33,7 @@
       'box.risk': 'Risk distribution', 'box.risk.total': 'Total', 'box.findings': 'Key findings', 'box.findingsSub': 'By severity',
       'box.findings.empty': 'Findings appear as the scan runs', 'box.log': 'Live log', 'box.log.wait': 'Waiting for engine output…',
       'box.waiting': '—',
-      'all': 'All', 'kind.subdomain': 'Subdomain', 'kind.host': 'DNS record', 'kind.url': 'Live web', 'kind.path': 'Path', 'kind.port': 'Port',
+      'all': 'All', 'kind.subdomain': 'Subdomain', 'kind.host': 'DNS record', 'kind.url': 'Live web', 'kind.path': 'Path', 'kind.port': 'Port', 'kind.email': 'Email',
       'assets.search.ph': 'Search domain / title / IP', 'vulns.search.ph': 'Search finding / asset / rule',
       'th.type': 'Type', 'th.asset': 'Asset', 'th.ip': 'IP', 'th.title': 'Title / fingerprint', 'th.source': 'Source',
       'th.host': 'Host', 'th.port': 'Port', 'th.service': 'Service', 'th.risk': 'Risk note',
@@ -112,7 +112,7 @@
       'box.risk': '风险分布', 'box.risk.total': '共', 'box.findings': '关键发现', 'box.findingsSub': '按严重性',
       'box.findings.empty': '扫描进行中，风险项实时出现', 'box.log': '实时日志', 'box.log.wait': '等待引擎输出…',
       'box.waiting': '—',
-      'all': '全部', 'kind.subdomain': '子域名', 'kind.host': 'DNS 解析', 'kind.url': '存活 Web', 'kind.path': '敏感路径', 'kind.port': '端口',
+      'all': '全部', 'kind.subdomain': '子域名', 'kind.host': 'DNS 解析', 'kind.url': '存活 Web', 'kind.path': '敏感路径', 'kind.port': '端口', 'kind.email': '邮箱',
       'assets.search.ph': '搜索域名 / 标题 / IP', 'vulns.search.ph': '搜索风险 / 资产 / 规则',
       'th.type': '类型', 'th.asset': '资产', 'th.ip': 'IP', 'th.title': '标题 / 指纹', 'th.source': '来源',
       'th.host': '主机', 'th.port': '端口', 'th.service': '服务', 'th.risk': '风险提示',
@@ -784,7 +784,7 @@
       <div class="toolbar">
         <div class="chip-row" id="coKinds">
           <button class="chip ${S.coKind === '' ? 'active' : ''}" data-ck="">${esc(t('all'))}</button>
-          ${['subdomain', 'host', 'url', 'path', 'port'].map(k => `<button class="chip ${S.coKind === k ? 'active' : ''}" data-ck="${k}">${esc(kindLabel(k))}</button>`).join('')}
+          ${['subdomain', 'host', 'url', 'path', 'port', 'email'].map(k => `<button class="chip ${S.coKind === k ? 'active' : ''}" data-ck="${k}">${esc(kindLabel(k))}</button>`).join('')}
         </div>
         <input class="input search" id="coSearch" value="${esc(S.coSearch)}" placeholder="${esc(t('assets.search.ph'))}">
         <span class="toolbar-info" id="coInvCount"></span>

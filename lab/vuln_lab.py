@@ -79,7 +79,7 @@ class Lab(BaseHTTPRequestHandler):
                             "<p><a href='/search?q=hello'>Search</a></p>"
                             "<p><a href='/waf-search?q=hello'>Protected Search (WAF demo)</a></p>"
                             "<script src='/static/app.js'></script>"
-                            "<p>contact: admin (plain HTTP)</p></body></html>")
+                            "<p>contact: admin@lvh.me (plain HTTP)</p></body></html>")
             return
         if p == "/.git/HEAD":
             self._send(200, "ref: refs/heads/main\n", "text/plain")

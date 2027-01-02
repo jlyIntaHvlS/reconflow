@@ -426,7 +426,7 @@ def _decode_der_cert(der: bytes) -> dict:
 def tls_info(host: str, port: int = 443, timeout: float = 4.0) -> dict:
     """证书与 TLS 版本信息（CERT_NONE 下用 DER 自行解码证书）。"""
     info = {"host": host, "port": port, "tls_version": "", "cert_subject": "", "cert_issuer": "",
-            "not_after": "", "days_left": None, "self_signed": False, "error": ""}
+            "not_after": "", "days_left": None, "self_signed": False, "san": [], "error": ""}
     try:
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
@@ -451,6 +451,14 @@ def tls_info(host: str, port: int = 443, timeout: float = 4.0) -> dict:
                     except Exception:
                         pass
                     info["self_signed"] = bool(sub_tuples and iss_tuples and sub_tuples == iss_tuples)
+                    # tlsx 思路：证书 SAN 里常包含还没被字典枚举到的子域
+                    sans = []
+                    for typ, val in (cert.get("subjectAltName") or ()):
+                        if str(typ).upper() == "DNS" and val:
+                            v = str(val).lower().lstrip("*.").rstrip(".")
+                            if v and v not in sans:
+                                sans.append(v)
+                    info["san"] = sans
     except Exception as e:
         info["error"] = str(e)[:160]
     return info

@@ -122,3 +122,9 @@
 - `async_scan.AsyncRateLimiter`：新增 `slow_down()`（速率减半、下限 0.25 rps、冷却）与 `speed_up()`（连续正常 15 次后温和恢复）。
 - `pentest.probe_urls`：每次响应都过 `waf.blocked()`，被拦就自动降速 + 记一条 `blocked` issue（每主机一次）；SQL 错误型载荷被 WAF 拦截时自动用 tamper 变体重试，绕过成功 → 新规则 `RF-SQLI-04「WAF 可被 tamper 编码绕过」`（严重）。
 - 靶场新增 `/waf-search?q=`：解码后含单引号 → 403 拦截页（模拟 WAF），二次解码后拼 SQL → 报错。实测 standard 档：25 条风险，其中 RF-SQLI-04 ×2（tamper=charencode 绕过）、issues 里出现 `blocked`「HTTP 403 拦截页（已自动降速并尝试 tamper 编码）」。
+
+## 2027-01-02 16:40 · 第 10 轮 · projectdiscovery/tlsx + laramies/theHarvester
+
+- **tlsx 思路**：证书 subjectAltName（SAN）里常带着字典没枚举到的子域 → `common.tls_info()` 新增 `san` 字段（解析 `subjectAltName` 中 DNS 项、去掉通配符 `*.`、统一小写）；`stages/03_alive.py` 在 TLS 核查后把范围内且不在 hosts/alive 里的 SAN 主机并入 `hosts.json`（`source: TLS 证书 SAN`）并记 subdomain 资产 + action「证书 SAN 子域扩展」。实测 `tls_info("example.com")` → TLSv1.3 + san ['example.com']。
+- **theHarvester 思路**：从网页与 JS 里收集邮箱（OSINT 资产）→ `discovery.js_findings()` 新增邮箱正则收集（HTML + JS，最多 20 个，过滤图片文件名），`stages/09_pentest.py` 把邮箱记为 `asset kind=email` 并产出 action「邮箱收集（OSINT）」；公司资产清单 `INVENTORY_KINDS` 增加 `email`，UI 类型标签/筛选 chip 中英补齐。实测靶场 `admin@lvh.me` 被抓到。
+- 回归：靶场 standard 档 24 条风险正常出（阶段 7/9 done），18 单测通过。

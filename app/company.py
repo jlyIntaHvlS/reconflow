@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 import db
 from common import PROFILES, normalize_domain, valid_domain
 
-INVENTORY_KINDS = ("subdomain", "host", "url", "path")
+INVENTORY_KINDS = ("subdomain", "host", "url", "path", "email")
 _sched_guard = threading.Lock()
 _sched_started = False
 

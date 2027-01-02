@@ -85,6 +85,8 @@ async def js_findings(bases, rps: float = 5.0, timeout: float = 8.0, max_js: int
     """Fetch pages, follow <script src> JS files, extract endpoints and hard-coded secrets."""
     lim = AsyncRateLimiter(rps)
     js_urls, endpoints = [], set()
+    secrets, checked, emails = [], 0, set()
+    _mail_re = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
     for b in bases[:3]:
         await lim.acquire()
         r = await asyncio.to_thread(http_fetch, b.rstrip("/") + "/", timeout, "GET", None, 120000, False)
@@ -94,13 +96,15 @@ async def js_findings(bases, rps: float = 5.0, timeout: float = 8.0, max_js: int
             full = urllib.parse.urljoin(base, m.group(1))
             if full not in js_urls and len(js_urls) < max_js * 2:
                 js_urls.append(full)
+        for em in _mail_re.findall(html or ""):
+            if not em.lower().endswith((".png", ".jpg", ".gif", ".svg", ".webp")):
+                emails.add(em.lower())
         for m in _FORM_RE.finditer(html or ""):
             act = m.group(1).strip()
             if act and not act.startswith(("javascript:", "#", "mailto:")):
                 full = urllib.parse.urljoin(base, act)
                 if urllib.parse.urlparse(full).hostname == urllib.parse.urlparse(base).hostname:
                     endpoints.add(full)
-    secrets, checked = [], 0
     for jurl in js_urls:
         if checked >= max_js:
             break
@@ -115,6 +119,9 @@ async def js_findings(bases, rps: float = 5.0, timeout: float = 8.0, max_js: int
             if m:
                 secrets.append({"name": name, "masked": _mask_secret(m.group(0)), "severity": sev,
                                 "cvss": cvss, "cwe": cwe, "url": jurl, "match": m.group(0)[:120]})
+        for em in _mail_re.findall(body):
+            if len(emails) < 20:
+                emails.add(em.lower())
         for m in _LINKFINDER_RE.finditer(body):
             ep = m.group(1)
             if len(endpoints) >= 60:
@@ -124,7 +131,8 @@ async def js_findings(bases, rps: float = 5.0, timeout: float = 8.0, max_js: int
             if ep.startswith(("//", "/static/", "/assets/", "/cdn")):
                 continue
             endpoints.add(ep)
-    return {"secrets": secrets, "endpoints": sorted(endpoints), "js_files": js_urls[:max_js]}
+    return {"secrets": secrets, "endpoints": sorted(endpoints), "js_files": js_urls[:max_js],
+            "emails": sorted(emails)[:20]}
 
 
 async def discover_params(bases, rps: float = 4.0, timeout: float = 6.0, marker: str = "rfprm77"):
