@@ -9,6 +9,12 @@
 [![deps](https://img.shields.io/badge/dependencies-none-brightgreen)](requirements.txt)
 [![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#快速开始)
 
+## 界面截图
+
+| 单次扫描总览 | 公司资产 | 设置与 AI |
+| --- | --- | --- |
+| ![单次扫描](docs/screenshots/overview.png) | ![公司资产](docs/screenshots/company.png) | ![设置](docs/screenshots/settings.png) |
+
 ---
 
 ## 为什么选 ReconFlow

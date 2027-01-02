@@ -9,6 +9,12 @@
 [![deps](https://img.shields.io/badge/dependencies-none-brightgreen)](requirements.txt)
 [![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)](#quick-start)
 
+## Screenshots
+
+| Single scan overview | Company assets | Settings & AI |
+| --- | --- | --- |
+| ![overview](docs/screenshots/overview.png) | ![company assets](docs/screenshots/company.png) | ![settings](docs/screenshots/settings.png) |
+
 ---
 
 ## Why ReconFlow
