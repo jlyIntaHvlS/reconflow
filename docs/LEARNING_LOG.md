@@ -15,3 +15,37 @@
 - **wafw00f 风格** — WAF 指纹库扩到 16 家 + 429/拦截页判定（`engine/waf.py`）。
 
 实测：靶场（lvh.me）standard 档 85 秒扫出 25 条风险，新增 JS 硬编码 AKIA 凭据（严重）、JS 里 `/api/user?id=` 接口被发现并自动加入参数测试、并修掉 JSON 回显误报 XSS 的 false positive（现在只认 HTML 上下文）。
+## 2027-01-02 03:18 · projectdiscovery/katana + projectdiscovery/dnsx
+
+### 1. projectdiscovery/katana (katana) - 爬虫框架
+- **范围控制**：预配置字段（如 `rdn` 规则）+ 正则过滤，避免无限爬取
+  - 可落地：`stages/js_crawl.py` 的 `scope_filter` 参数
+- **输出字段自定义**：`-lof` 列出可用字段，`-eof` 排除字段
+  - 可落地：`app/` 的 JSON 输出支持字段选择
+- **内容去重**：MD5 去重 + TF-IDF 相似度过滤
+  - 可落地：`engine/` 的 `dedup` 模块
+
+### 2. projectdiscovery/dnsx (dnsx) - DNS 工具
+- **自动 wildcard 处理**：`-auto-wildcard` 自动检测并过滤通配符
+  - 可落地：`stages/dns_enumerate.py` 的 `wildcard_filter` 函数
+- **多协议支持**：TCP/UDP/DOH/DOT 四种 DNS 协议
+  - 可落地：`engine/dns_client.py` 增加协议选项
+- **限速防封**：`-rate-limit` 控制请求速率
+  - 可落地：`stages/` 各阶段统一限速器
+
+### 落地优先级
+1. 先实现 dnsx 的 wildcard 过滤（对子域枚举最实用）
+2. 再实现 katana 的范围控制（对 JS 爬取最实用）
+3. 最后考虑输出字段自定义（UI 层面优化）
+
+## 2027-01-02 08:22 · 第 2 轮（晨间补课）· EdOverflow/can-i-take-over-xyz
+
+> 说明：夜班 cron 共触发 9 次，但多数轮次模型输出陷入 repetition loop 报错、没写成笔记；成功留档 1 轮（katana+dnsx，见上）。这轮手动补上。
+
+- **子域名接管指纹表（can-i-take-over-xyz）**：README 里 25 条「Vulnerable」条目的 Enging / Domains / Fingerprint 三元组已经解析成
+  `engine/data/takeover.json`（AWS Elastic Beanstalk、AWS S3、Bitbucket、Ghost、JetBrains YouTrack、Ngrok、Surge.sh、Wordpress、
+  Microsoft Azure、Discourse 等）；`engine/takeover.py` 实现 `check(hosts)`：CNAME 后缀匹配第三方服务 → 抓页面比对指纹
+  （或 NXDOMAIN 判定）→ 产出 `RF-TAKEOVER`（高危，疑似）。已接入 `stages/06_vulns.py` 的扩展检查。
+- **防误报取舍**：纯状态码类指纹（HTTP_STATUS=301/500）不足以定性，一律不产报告；指纹里 `.*` 保留通配、其余转义为字面量。
+- **实测**：`match_fp` 对 S3 假响应命中、正常页面不命中；靶场回归 standard 档仍 22 条风险（JS 硬编码凭据、SQLi×2、XSS×2、验证码 AI 评估等不变）。
+- **可继续落地（未做）**：dns 阶段目前只记 `cname` 一字段，后续可补「CNAME 链 + 目标是否悬空」的专门字段，让接管检测不依赖 HTTP 可达。

@@ -79,8 +79,10 @@ progress("vulns", 50, "特征规则匹配完成")
 # ---------------------------------------------------------------- Python 扩展检查（CORS / 开放重定向 / 可选默认口令）
 try:
     import extra_checks
+    import takeover
     _urls = sorted({r["url"] for r in ctx["alive"] if r.get("url")})[:8]
     ex = extra_checks.check_cors(_urls, timeout=cfg["timeout"]) + extra_checks.check_open_redirect(_urls, timeout=cfg["timeout"])
+    ex += takeover.check(hosts, timeout=cfg["timeout"])
     if a.feat("creds") and _urls:
         ex += extra_checks.check_default_creds([u.rstrip("/") for u in _urls[:4]], timeout=cfg["timeout"])
     if ex:

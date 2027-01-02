@@ -2,12 +2,12 @@
  {
   "repo": "projectdiscovery/katana",
   "why": "Go 爬虫：JS 渲染/范围控制/输出格式，可借鉴爬取与范围策略",
-  "done": false
+  "done": true
  },
  {
   "repo": "projectdiscovery/dnsx",
   "why": "DNS 工具：解析/通配符/反向，可借鉴泛解析与多记录处理",
-  "done": false
+  "done": true
  },
  {
   "repo": "projectdiscovery/tlsx",
@@ -52,7 +52,7 @@
  {
   "repo": "EdOverflow/can-i-take-over-xyz",
   "why": "子域名接管指纹表（CNAME 悬空检测）",
-  "done": false
+  "done": true
  },
  {
   "repo": "laramies/theHarvester",
