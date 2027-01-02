@@ -393,6 +393,18 @@ def find_port(start=8848):
 def main():
     db.init()
     db.recover_orphans()
+    # 启动时与每 6 小时在线备份一次数据库，避免状态被异常进程覆盖后无法恢复
+    try:
+        import threading as _th, time as _tm
+        db.backup_db()
+
+        def _bk_loop():
+            while True:
+                _tm.sleep(6 * 3600)
+                db.backup_db()
+        _th.Thread(target=_bk_loop, daemon=True).start()
+    except Exception:
+        pass
     company.start_scheduler()
     port = find_port(int(sys.argv[1]) if len(sys.argv) > 1 else 8848)
     url = f"http://127.0.0.1:{port}/"

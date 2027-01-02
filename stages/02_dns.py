@@ -11,7 +11,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "engine"))
-from common import (action, emit, load_data, log, parallel, progress, record, resolve_v4,
+from common import (action, emit, load_data, log, parallel, progress, record, resolve_v4, doh_resolve,
                     run_tool, save_data, stage_args, stat, tool, dig)
 from fingerprint import CDN_HINTS
 import common
@@ -44,6 +44,8 @@ if ns:
 def job(s):
     d = s["domain"]
     ips = resolve_v4(d, timeout=2.0)
+    if not ips:
+        ips = doh_resolve(d, timeout=4.0)  # DoH 兜底（本地 DNS 被过滤/劫持时）
     cname = ""
     c = dig(d, "CNAME")
     if c:

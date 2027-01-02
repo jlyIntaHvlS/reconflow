@@ -146,3 +146,49 @@ async def discover_params(bases, rps: float = 4.0, timeout: float = 6.0, marker:
             if marker in body and (int(r.get("length", 0) or 0) != base_len):
                 found.append((base, p))
     return found
+
+
+def _norm_url(u: str) -> str:
+    p = urllib.parse.urlsplit(u)
+    return urllib.parse.urlunsplit((p.scheme, p.netloc.lower(), p.path or "/", p.query, ""))
+
+
+def _same_scope(host, root_hosts) -> bool:
+    h = (host or "").lower()
+    return any(h == r or h.endswith("." + r) for r in root_hosts)
+
+
+async def crawl(bases, root: str, rps: float = 4.0, max_pages: int = 8, max_depth: int = 2, timeout: float = 6.0):
+    """katana-style mini crawler: in-scope only, depth-limited, URL-hash deduplicated, rate limited.
+
+    Returns [{"url", "depth", "links": [...], "scripts": [...], "forms": [...]}].
+    """
+    import hashlib
+    lim = AsyncRateLimiter(rps)
+    root_hosts = {(urllib.parse.urlsplit(b).hostname or "").lower() for b in bases} | {root.lower()}
+    seen, out, queue = set(), [], []
+    for b in bases[:3]:
+        queue.append((_norm_url(b.rstrip("/") + "/"), 0))
+    while queue and len(out) < max_pages:
+        url, depth = queue.pop(0)
+        h = hashlib.md5(url.encode("utf-8")).hexdigest()
+        if h in seen:
+            continue
+        seen.add(h)
+        await lim.acquire()
+        r = await asyncio.to_thread(http_fetch, url, timeout, "GET", None, 150000, False)
+        if not isinstance(r, dict) or not r.get("ok"):
+            continue
+        body = r.get("body", "") or ""
+        links = [urllib.parse.urljoin(url, m.group(1)) for m in re.finditer(r"""href=["']([^"'#]+)["']""", body)]
+        links = [l for l in links if l.startswith(("http://", "https://"))
+                 and _same_scope(urllib.parse.urlsplit(l).hostname, root_hosts)]
+        scripts = [urllib.parse.urljoin(url, m.group(1)) for m in _JS_SRC_RE.finditer(body)]
+        forms = [urllib.parse.urljoin(url, m.group(1)) for m in _FORM_RE.finditer(body)]
+        out.append({"url": url, "depth": depth, "links": sorted(set(links)),
+                    "scripts": sorted(set(scripts)), "forms": sorted(set(forms))})
+        if depth < max_depth:
+            for l in links:
+                if "?" not in l and len(queue) < max_pages * 4:
+                    queue.append((_norm_url(l), depth + 1))
+    return out

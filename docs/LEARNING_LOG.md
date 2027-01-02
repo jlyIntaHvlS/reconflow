@@ -91,3 +91,19 @@
 - 仓库结构：core/ 下 fuzzer、generator、jsContexter、htmlParser、wafDetector、filterChecker；db/wafSignatures.json；plugins/retireJs.py；核心思想是「按上下文生成载荷 + polyglot 一次覆盖多种注入点」。
 - 落地：pentest.py 新增 XSS polyglot 第二载荷 `rfxss7q'\"><svg/onload=alert(1)>`，第一载荷 script 未命中时再试；仍要求 Content-Type 为 HTML 且载荷原样出现（避免 JSON 回显误报）。
 - 实测回归（lvh.me standard 档）：22 条风险，SQLi×2、XSS×2、JS 硬编码凭据、AI 验证码评估，阶段 7/9 全部 done。
+
+## 2027-01-02 09:20 · projectdiscovery/tlsx
+
+- 多模式 TLS 连接：ctls/ztls/openssl 自动切换，可借鉴到 engine/tls.py 的 conn 层
+- TLS 指纹：JARM/JA3 提取，可补 engine/fingerprint.py 的 TLS 指纹规则
+- 配置检测：过期/自签名/不匹配/吊销，可加 engine/misconfig.py 的证书异常检测
+- 输入灵活：IP/CIDR/ASN/域名，可优化 engine/asnmap.py 的 ASN 转 IP 逻辑
+- 预握手：早期终止 TLS 连接，可支持 engine/early.py 的 TLS 握手截断
+## 2027-01-02 09:27 · 第 8 轮 · 把学到的待办全部做成功能（不留笔记债）
+
+- dnsx 多协议 → 新增 `common.doh_resolve()`（dns.google / cloudflare-dns.com 的 DoH JSON API 兜底），`stages/02_dns.py` 本地解析为空时自动走 DoH；实测 example.com 经 DoH 返回 2 个 IP。
+- katana 范围控制 + 限深 + 去重 → 新增 `discovery.crawl(bases, root, max_pages=8, max_depth=2)`：同域/子域范围过滤、URL 规范 + md5 去重、队列限深 2、令牌桶限速；`stages/09_pentest.py` 接入后把内页链接/带参 URL/表单 action 并入主动测试队列。实测 lvh.me 抓到 2 页（depth 0/1）+ `/search?q=hello` 带参链接。
+- hakrawler 子域范围正则 → 用 `_same_scope()` 实现（host==root 或以 .root 结尾），爬虫与表单抽取共用。
+- DB 防丢：`db.backup_db()` 用 sqlite3 backup API 在线备份到 `data/backups/reconflow-时间戳.db`（保留 15 份），server 启动时备份 + 每 6 小时后台备份；实测重启后生成 reconflow-20270102-092249.db。
+- 疑点记录：08:25:39 出现 3 个属于旧项目（8/9/10）的失败任务、且 DB 回到 00:46 快照 → 怀疑是残留旧进程/旧快照写回；已加在线备份 + 启动 recover_orphans，并在任务 33 验证取消流程（cancelled）正常。
+- 回归：靶场 standard 档 22 条风险（SQLi×2、XSS×2、JS 硬编码凭据、AI 验证码评估）+ 新 action「范围爬取（限深/去重）」「参数发现」「JS 接口与密钥提取」均出现。

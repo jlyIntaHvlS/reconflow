@@ -273,6 +273,25 @@ def resolve_v4(host: str, timeout: float = 2.0) -> list:
     return _getaddrinfo(host, socket.AF_INET, timeout)
 
 
+def doh_resolve(host: str, timeout: float = 5.0) -> list:
+    """DNS over HTTPS 兜底解析（dnsx 多协议思路）：本地 UDP/TCP 被劫持或过滤时改走 DoH JSON API。"""
+    import json as _json
+    import urllib.parse as _up
+    import urllib.request as _ur
+    for base in ("https://dns.google/resolve", "https://cloudflare-dns.com/dns-query"):
+        try:
+            url = base + "?" + _up.urlencode({"name": host, "type": "A"})
+            req = _ur.Request(url, headers={"Accept": "application/dns-json", "User-Agent": "ReconFlow/3.0"})
+            with _ur.urlopen(req, timeout=timeout) as r:
+                data = _json.loads(r.read().decode("utf-8", "replace"))
+            ips = [a.get("data") for a in data.get("Answer", []) if a.get("type") == 1 and a.get("data")]
+            if ips:
+                return sorted(set(ips))
+        except Exception:
+            continue
+    return []
+
+
 def dig(query: str, qtype: str = "A", timeout: int = 6) -> list:
     if not tool("dig"):
         return []

@@ -490,3 +490,26 @@ def add_issue(tid, d):
 def get_issues(tid):
     with conn() as c:
         return [dict(r) for r in c.execute("SELECT * FROM issues WHERE task_id=? ORDER BY id", (tid,)).fetchall()]
+
+
+def backup_db(keep: int = 15) -> str:
+    """在线备份 SQLite 数据库到 data/backups/（sqlite3 backup API），只保留最近 keep 份。"""
+    try:
+        bdir = DB_PATH.parent / "backups"
+        bdir.mkdir(parents=True, exist_ok=True)
+        dst = bdir / f"reconflow-{datetime.now().strftime('%Y%m%d-%H%M%S')}.db"
+        with sqlite3.connect(str(DB_PATH), timeout=15) as src, sqlite3.connect(str(dst)) as out:
+            src.backup(out)
+        olds = sorted(bdir.glob("reconflow-*.db"))
+        for f in olds[:-keep]:
+            try:
+                f.unlink()
+            except OSError:
+                pass
+        return str(dst)
+    except Exception as e:  # 备份失败不能影响主流程
+        try:
+            print("[backup_db] failed:", e)
+        except Exception:
+            pass
+        return ""
