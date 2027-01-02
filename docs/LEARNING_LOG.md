@@ -135,3 +135,15 @@
 - **请求量控制**：`stages/01_subdomain.py` 字典按档位截断 —— 快速 400 / 标准 1000 / 深度全量，避免扩充字典后被 DNS 限流。
 - **ffuf 参数**：`-rate`（每秒请求数）、`-p`（随机延迟区间）、`-recursion` / `-recursion-depth` / `-recursion-strategy`、`-ac/-ach` 自动校准。
 - **feroxbuster 递归思路** → `async_scan.dir_fuzz(..., recurse=True)`：对像目录的命中（3xx/401/403 或目录名 admin/api/upload…，取前 3 个）在其下再探 30 个常见子项（admin/login/signin/api/backup/config/upload/…），每个子目录先做一次随机路径软 404 基线；新增「recursive d1」来源标记。实测靶场 `dir_fuzz(["admin"])` → `/admin`(200) 自动递归发现 `/admin/login`(200, recursive d1)。
+
+## 2027-01-02 16:46 · 第 12 轮 · 收尾 13 个仓库（README / 目录级研读）+ 修掉扩展检查的静默失效
+
+**学到 & 落地**
+- **zaproxy/zaproxy（被动扫描规则）** → 新增 `extra_checks.check_cookie_flags()`：检查 Set-Cookie 是否缺少 HttpOnly / Secure(https) / SameSite，缺了报 `RF-COOKIE-01`（低危，CWE-614）。实测缺属性 cookie → 命中。
+- **spiderfoot（233 个模块目录）**：OSINT 模块化数据源思路；`.well-known/security.txt`、`sitemap.xml`、`humans.txt`、`crossdomain.xml` 已在 pathdict/sensitive_paths 中（确认无需新增）。
+- **nuclei-templates**：TEMPLATES-STATS 统计表（tag/author/directory/severity/type 五维计数）+ 现有 nuclei 调用已限定 `-severity critical,high,medium -rl 20 -etags dos,fuzz,bruteforce,headless,intrusive`，不再改。
+- **ffuf/httpx/naabu/subfinder/cdncheck/gobuster**：`httpx -favicon/-tech-detect/-cdn/-cname/-asn` 字段我们大多已有；`naabu -rate/-top-ports/-passive/-resume`；`subfinder -all/-recursive/-rls`；`cdncheck -cdn/-cloud/-waf`；`gobuster dir -x php,html,js,txt / dns / vhost`——均已对应我们现有阶段或字典策略。
+- **OWASP/Amass、Hacker101、shannon、pentagi、DVWA**：方法论/流程参考（资产枚举数据源、漏洞分类、AI 渗透代理的“规划—工具调用—报告”结构、靶场漏洞类型清单），我们已有：多源被动枚举、40+ 规则分类、AI 报告与验证码评估、本地靶场。
+
+**重要 bug 修复（本轮意外发现）**
+- `common.parallel()` 返回 `(item, result)`，而 `check_cors / check_open_redirect / 新 cookie 检查` 的 job 又返回 `(u, resp)` → `r` 变成 tuple 不是 dict，三处检查一直静默跳过（`continue`）！已把 job 改成只返回 resp。靶场回归：风险 17 → 19，新出现 `RF-CORS-01（Python 内置检查）` 与 `RF-OR-01 开放重定向（Python 内置检查）`。

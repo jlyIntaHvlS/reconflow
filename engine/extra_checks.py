@@ -29,7 +29,7 @@ def check_cors(urls, timeout=6, rps=6):
     out = []
 
     def job(u):
-        return u, http_fetch(u, timeout=timeout, headers={"Origin": "https://evil.example"}, follow=False)
+        return http_fetch(u, timeout=timeout, headers={"Origin": "https://evil.example"}, follow=False)
 
     for u, r in parallel(job, url, workers=4, limiter=lim):
         if not isinstance(r, dict) or r.get("error"):
@@ -65,7 +65,7 @@ def check_open_redirect(urls, timeout=6, rps=4):
     def job(u):
         q = urllib.parse.urlencode({"next": marker, "redirect": marker, "url": marker})
         sep = "&" if "?" in u else "?"
-        return u, http_fetch(f"{u}{sep}{q}", timeout=timeout, follow=False)
+        return http_fetch(f"{u}{sep}{q}", timeout=timeout, follow=False)
 
     for u, r in parallel(job, url, workers=3, limiter=lim):
         if not isinstance(r, dict) or r.get("error"):
@@ -110,5 +110,52 @@ def check_default_creds(bases, timeout=6):
             "remediation_en": "Change the default password now; enforce strong passwords, lockout/MFA and restrict admin sources.",
             "confidence": "确认", "cwe": "CWE-1392", "owasp": "A07 身份识别和认证失败",
             "cve": "", "cvss": 9.0, "source": "Python 内置检查（默认口令探测，限速 1req/s）",
+        })
+    return out
+
+
+def check_cookie_flags(urls, timeout=6, rps=6):
+    """ZAP passive-rule idea: Set-Cookie without HttpOnly / Secure (on https) / SameSite.  Low severity."""
+    url = urls[:6]
+    if not url:
+        return []
+    lim = RateLimiter(rps)
+    out = []
+
+    def job(u):
+        return http_fetch(u, timeout=timeout, follow=False)
+
+    seen_hosts = set()
+    for u, r in parallel(job, url, workers=4, limiter=lim):
+        if not isinstance(r, dict) or r.get("error"):
+            continue
+        h = _headers(r)
+        raw = h.get("set-cookie", "")
+        if not raw:
+            continue
+        host = urllib.parse.urlsplit(u).hostname or u
+        if host in seen_hosts:
+            continue
+        lc = raw.lower()
+        missing = []
+        if "httponly" not in lc:
+            missing.append("HttpOnly")
+        if u.startswith("https://") and "; secure" not in lc and not lc.startswith("secure"):
+            missing.append("Secure")
+        if "samesite" not in lc:
+            missing.append("SameSite")
+        if not missing:
+            continue
+        seen_hosts.add(host)
+        cname = raw.split("=", 1)[0].strip()[:40]
+        out.append({
+            "rule": "RF-COOKIE-01", "title": f"Cookie 缺少安全属性：{', '.join(missing)}", "severity": "低危",
+            "category": "Cookie 安全配置", "asset": host, "url": u,
+            "description": f"响应下发的 Cookie（{cname}）缺少 {', '.join(missing)} 属性，可能被脚本读取、明文传输或跨站发送。",
+            "evidence": f"Set-Cookie: {cname}=*** (missing {', '.join(missing)})",
+            "remediation": "为会话 Cookie 加上 HttpOnly、Secure 与 SameSite=Lax/Strict，并避免在 Cookie 中存放敏感信息。",
+            "remediation_en": "Set HttpOnly, Secure and SameSite=Lax/Strict on session cookies; do not store sensitive data in cookies.",
+            "confidence": "确认", "cwe": "CWE-614", "owasp": "A05 安全配置错误",
+            "cve": "", "cvss": 3.1, "source": "Python 扩展检查（ZAP 被动规则思路）",
         })
     return out

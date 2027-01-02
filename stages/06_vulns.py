@@ -81,13 +81,15 @@ try:
     import extra_checks
     import takeover
     _urls = sorted({r["url"] for r in ctx["alive"] if r.get("url")})[:8]
-    ex = extra_checks.check_cors(_urls, timeout=cfg["timeout"]) + extra_checks.check_open_redirect(_urls, timeout=cfg["timeout"])
+    ex = (extra_checks.check_cors(_urls, timeout=cfg["timeout"])
+          + extra_checks.check_open_redirect(_urls, timeout=cfg["timeout"])
+          + extra_checks.check_cookie_flags(_urls, timeout=cfg["timeout"]))
     ex += takeover.check(hosts, timeout=cfg["timeout"])
     if a.feat("creds") and _urls:
         ex += extra_checks.check_default_creds([u.rstrip("/") for u in _urls[:4]], timeout=cfg["timeout"])
     if ex:
         vulns += ex
-    log("ok", f"Python 扩展检查（CORS/开放重定向" + ("/默认口令" if a.feat("creds") else "") + f"）发现 {len(ex)} 条")
+    log("ok", f"Python 扩展检查（CORS/开放重定向/Cookie 属性" + ("/默认口令" if a.feat("creds") else "") + f"）发现 {len(ex)} 条")
     action("扩展 Web 检查", "Python 内置检查", "done", f"{len(ex)} 条")
 except Exception as e:
     log("warn", f"扩展检查异常：{str(e)[:100]}")

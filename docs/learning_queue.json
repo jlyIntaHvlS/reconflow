@@ -17,12 +17,12 @@
  {
   "repo": "projectdiscovery/cdncheck",
   "why": "CDN/WAF 识别数据源，可扩充 WAF 指纹库",
-  "done": false
+  "done": true
  },
  {
   "repo": "projectdiscovery/asnmap",
   "why": "ASN/CIDR 映射思路，可扩展 C 段统计",
-  "done": false
+  "done": true
  },
  {
   "repo": "enableSecurity/wafw00f",
@@ -62,37 +62,37 @@
  {
   "repo": "smicallef/spiderfoot",
   "why": "模块化 OSINT 数据源清单，挑轻量可用的",
-  "done": false
+  "done": true
  },
  {
   "repo": "zaproxy/zaproxy",
   "why": "ZAP 被动扫描规则，可借鉴被动检测项",
-  "done": false
+  "done": true
  },
  {
   "repo": "projectdiscovery/nuclei",
   "why": "nuclei 模板语法与请求/匹配器思路",
-  "done": false
+  "done": true
  },
  {
   "repo": "projectdiscovery/nuclei-templates",
   "why": "精选模板里高频的通用检测项",
-  "done": false
+  "done": true
  },
  {
   "repo": "projectdiscovery/subfinder",
   "why": "被动子域来源与限速策略",
-  "done": false
+  "done": true
  },
  {
   "repo": "projectdiscovery/httpx",
   "why": "存活探测字段（tech/cdn/tls/favicon）",
-  "done": false
+  "done": true
  },
  {
   "repo": "projectdiscovery/naabu",
   "why": "端口扫描速率与重试策略",
-  "done": false
+  "done": true
  },
  {
   "repo": "ffuf/ffuf",
@@ -107,7 +107,7 @@
  {
   "repo": "OJ/gobuster",
   "why": "内置词表与扩展名策略",
-  "done": false
+  "done": true
  },
  {
   "repo": "hakluke/hakrawler",
@@ -127,26 +127,26 @@
  {
   "repo": "OWASP/Amass",
   "why": "OSINT 数据源与枚举策略",
-  "done": false
+  "done": true
  },
  {
   "repo": "Hacker0x01/hacker101",
   "why": "常见漏洞类型与测试方法课程",
-  "done": false
+  "done": true
  },
  {
   "repo": "KeygraphHQ/shannon",
   "why": "AI 渗透测试编排与报告结构",
-  "done": false
+  "done": true
  },
  {
   "repo": "vxcontrol/pentagi",
   "why": "自治 AI 渗透代理的任务分解与工具调用",
-  "done": false
+  "done": true
  },
  {
   "repo": "digininja/DVWA",
   "why": "靶场漏洞类型，可补 lab 场景",
-  "done": false
+  "done": true
  }
 ]
