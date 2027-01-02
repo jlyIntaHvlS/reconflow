@@ -326,6 +326,56 @@ def finalize_scan(scan_id):
     return True
 
 
+def sync_single_scan(tid):
+    """单次扫描（项目 company_id=0）的域名若属于某家公司的域名清单，把这次结果并入公司资产。
+
+    这样「在单次扫描里扫公司资产的域名」后，公司资产页也能看到这些资产与新增变化。
+    """
+    try:
+        with db.conn() as c:
+            t = c.execute("SELECT t.id, t.status, p.domain, p.company_id FROM tasks t "
+                          "JOIN projects p ON p.id=t.project_id WHERE t.id=?", (int(tid),)).fetchone()
+        if not t or t["status"] != "completed" or int(t["company_id"] or 0) != 0:
+            return 0
+        dom = (t["domain"] or "").strip().lower()
+        if not dom:
+            return 0
+        with db.conn() as c:
+            cids = [r["company_id"] for r in c.execute(
+                "SELECT company_id FROM company_domains WHERE lower(domain)=?", (dom,)).fetchall()]
+        if not cids:
+            return 0
+        inv = _inventory([int(tid)])
+        if not inv:
+            return 0
+        now = db.now()
+        total_added = 0
+        for cid in cids:
+            with db._lock, db.conn() as c:
+                last = c.execute("SELECT id FROM company_scans WHERE company_id=? ORDER BY id DESC LIMIT 1",
+                                 (int(cid),)).fetchone()
+                scan_key = int(last["id"]) if last else 0
+                prev = {(r["kind"], r["value"]): (r["id"], r["state"]) for r in c.execute(
+                    "SELECT id,kind,value,state FROM company_assets WHERE company_id=?", (int(cid),))}
+                for k in sorted(inv):
+                    if k in prev:
+                        aid, st = prev[k]
+                        if st == "active":
+                            c.execute("UPDATE company_assets SET last_seen=? WHERE id=?", (now, aid))
+                            continue
+                        c.execute("UPDATE company_assets SET state='active', last_seen=?, gone_at='' WHERE id=?",
+                                  (now, aid))
+                    else:
+                        c.execute("INSERT INTO company_assets(company_id,kind,value,state,first_seen,last_seen,gone_at) "
+                                  "VALUES(?,?,?,?,?,?,?)", (int(cid), k[0], k[1], "active", now, now, ""))
+                    c.execute("INSERT INTO company_changes(company_id,scan_id,change,kind,value,ts) VALUES(?,?,?,?,?,?)",
+                              (int(cid), scan_key, "added", k[0], k[1], now))
+                    total_added += 1
+        return total_added
+    except Exception:
+        return 0
+
+
 def on_task_finished(tid):
     """Called by the orchestrator whenever an assessment task reaches a final state."""
     try:

@@ -178,6 +178,11 @@ class ScanManager:
             company.on_task_finished(tid)
         except Exception:
             pass
+        try:  # 单次扫描的域名属于某公司资产时，结果并入公司资产清单
+            import company as _company
+            _company.sync_single_scan(tid)
+        except Exception:
+            pass
 
     # ------------------------------------------------------------ 单阶段执行
     def _exec_stage(self, tid, s, domain, profile, workdir, ev, stats, meta, report):
