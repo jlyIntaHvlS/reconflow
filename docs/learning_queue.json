@@ -27,22 +27,22 @@
  {
   "repo": "enableSecurity/wafw00f",
   "why": "WAF 指纹规则集（最全），可对照补全 waf.py",
-  "done": false
+  "done": true
  },
  {
   "repo": "s0md3v/XSStrike",
   "why": "XSS 上下文探测思路（payload 上下文分类）",
-  "done": false
+  "done": true
  },
  {
   "repo": "sqlmapproject/sqlmap",
   "why": "SQLi 检测技术分类（error/boolean/time/stacked），可补 boolean/time 盲注探针",
-  "done": false
+  "done": true
  },
  {
   "repo": "swisskyrepo/PayloadsAllTheThings",
   "why": "payload 大全：SQLi/XSS/SSRF/路径穿越的测试思路",
-  "done": false
+  "done": true
  },
  {
   "repo": "danielmiessler/SecLists",

@@ -73,3 +73,21 @@
 - L91-121：相对 URL 用 base.ResolveReference 补全（等价我们的 urllib.parse.urljoin）。
 - L102-133 WithResolve：发请求确认 URL 2xx 才保留（过滤死链）；我们暂不逐个校验（省请求、防封）。
 - L71-89 Filter：先收集再应用 options 过滤（可组合）；我们用扩展名黑名单 + 前缀过滤实现同类效果。
+
+## 2027-01-02 08:38 · 第 5 轮 · enableSecurity/wafw00f（179 个插件全量解析）
+
+- 结构性发现：每个插件是 `NAME = ...` + `is_waf(self)` 的短文件（例：cloudflare.py 23 行），只用 5 类匹配器：matchHeader 147 次、matchCookie 57 次、matchContent 299 次、matchStatus 17 次、matchReason 5 次。
+- 处理：抓取全部 179 个插件源码 → 正则抽取静态规则 → 生成 `engine/data/waf_signatures.json`（178 个产品、130 条 header 规则、56 条 cookie 规则、304 条 body 规则）。
+- 重写 `engine/waf.py`：先跑手工补充（长亭雷池/360/腾讯云/阿里云盾/DataDome/Wallarm），再用指纹库先匹配 header/cookie（强信号），最后在有 body 时匹配 content（弱信号）。实测 Cloudflare / Safedog / cookie __cfduid 命中，普通页面不误报，blocked(429) 正常。
+
+## 2027-01-02 08:38 · 第 6 轮 · sqlmapproject/sqlmap + swisskyrepo/PayloadsAllTheThings
+
+- sqlmap `data/xml/payloads/error_based.xml`（100 条 test）：结构 title/stype/level/risk/clause/where/vector/request.payload/response.grep/details；核心是「报错预言机」：`AND EXTRACTVALUE(1,CONCAT(0x7e,1))`、`AND GTID_SUBSET(CONCAT(0x7e,1),1)` 在 MySQL 5.1+ 触发 XPATH/GTID 报错而不提取数据。
+- sqlmap `boolean_blind.xml`（74 条）+ PAT 的 SLEEP(2) 时间盲注与 polyglot。
+- 落地到 `engine/pentest.py`：SQLI_ERROR_SUFFIXES 增加 2 条报错预言机后缀；新增 RF-SQLI-02 布尔盲注（基准≈真、假差异 >=15% 才报，仅前 8 个 URL）、RF-SQLI-03 时间盲注（SLEEP(2) 慢 >=1.5s 且 >=2s）；SQL_ERROR_SIGNS 补 xpath syntax error / gtid_subset / duplicate entry 等 4 条。
+
+## 2027-01-02 08:38 · 第 7 轮 · s0md3v/XSStrike（结构 + 上下文思路）
+
+- 仓库结构：core/ 下 fuzzer、generator、jsContexter、htmlParser、wafDetector、filterChecker；db/wafSignatures.json；plugins/retireJs.py；核心思想是「按上下文生成载荷 + polyglot 一次覆盖多种注入点」。
+- 落地：pentest.py 新增 XSS polyglot 第二载荷 `rfxss7q'\"><svg/onload=alert(1)>`，第一载荷 script 未命中时再试；仍要求 Content-Type 为 HTML 且载荷原样出现（避免 JSON 回显误报）。
+- 实测回归（lvh.me standard 档）：22 条风险，SQLi×2、XSS×2、JS 硬编码凭据、AI 验证码评估，阶段 7/9 全部 done。
