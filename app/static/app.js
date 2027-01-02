@@ -53,7 +53,7 @@
       'report.h2': 'Security assessment report',
       'report.p': 'Executive summary, exposure, findings with remediation.',
       'report.open': 'Open HTML report', 'report.dlMd': 'Markdown', 'report.dlJson': 'JSON',
-      'rc.total': 'Findings', 'rc.critHigh': 'Critical / High', 'rc.p0': 'Fix now', 'rc.alive': 'Live web', 'rc.ports': 'Open ports',
+      'rc.total': 'Findings', 'rc.critHigh': 'Critical / High', 'rc.medium': 'Medium', 'rc.p0': 'Fix now', 'rc.alive': 'Live web', 'rc.ports': 'Open ports',
       'unit.n': 'runs', 'unit.lines': 'rows',
       'cat.互联网暴露面': 'Internet exposure', 'cat.未授权访问': 'Unauthorized access', 'cat.敏感信息泄露': 'Information disclosure',
       'cat.安全配置缺陷': 'Misconfiguration', 'cat.已知高危漏洞': 'Vulnerable components', 'cat.弱口令/管理入口': 'Admin entry',
@@ -132,7 +132,7 @@
       'report.h2': '安全评估报告',
       'report.p': '执行摘要、暴露面、风险明细与解决方案。',
       'report.open': '打开 HTML 报告', 'report.dlMd': 'Markdown', 'report.dlJson': 'JSON',
-      'rc.total': '风险总数', 'rc.critHigh': '严重 / 高危', 'rc.p0': '立即整改', 'rc.alive': '存活 Web', 'rc.ports': '开放端口',
+      'rc.total': '风险总数', 'rc.critHigh': '严重 / 高危', 'rc.medium': '中危', 'rc.p0': '立即整改', 'rc.alive': '存活 Web', 'rc.ports': '开放端口',
       'unit.n': '次', 'unit.lines': '条',
       'cat.互联网暴露面': '互联网暴露面', 'cat.未授权访问': '未授权访问', 'cat.敏感信息泄露': '敏感信息泄露',
       'cat.安全配置缺陷': '安全配置缺陷', 'cat.已知高危漏洞': '已知高危漏洞', 'cat.弱口令/管理入口': '弱口令/管理入口',
@@ -233,7 +233,10 @@
     const el = $('toast'); el.textContent = msg; el.className = 'toast show' + (err ? ' err' : '');
     clearTimeout(el._t); el._t = setTimeout(() => el.className = 'toast', 3000);
   };
-  const stageLabel = (s) => LANG === 'en' && STAGES_EN[s.key] ? STAGES_EN[s.key] : s.label;
+  const STAGES_ZH = { subdomain: '子域名枚举', dns: 'DNS 归一与 C 段聚合', alive: '存活探测与 Web 指纹',
+    ports: '端口与服务识别', paths: '敏感路径探测', vulns: '漏洞检测与风险评级', yakit: 'Yakit 原生能力增强',
+    report: '报告生成' };
+  const stageLabel = (s) => LANG === 'en' ? (STAGES_EN[s.key] || s.label) : (STAGES_ZH[s.key] || s.label);
 
   /* ------------------------------ i18n apply ------------------------------ */
   function applyI18n() {
@@ -606,6 +609,8 @@
   }
 
   function renderRisk(sev, summary) {
+    if (!sev || !Object.keys(sev).length) sev = (summary && summary.severity) || {};
+    sev = sev || {};
     const max = Math.max(1, ...SEV.map(s => sev[s] || 0));
     $('riskBars').innerHTML = SEV.map(s => `<div class="risk-bar-row">
       <span class="r-name">${esc(SEVN(s))}</span><span class="r-track"><span class="r-fill" style="width:${(sev[s] || 0) / max * 100}%;background:${SEVC[s]}"></span></span>
@@ -691,7 +696,7 @@
     const s = (tk.stats && tk.stats.summary) || {};
     const sev = s.severity || {};
     const cards = [[t('rc.total'), s.total || 0, 'var(--red)'], [t('rc.critHigh'), (sev['严重'] || 0) + (sev['高危'] || 0), 'var(--orange)'],
-      [t('rc.p0'), (s.priority && s.priority['P0-立即整改']) || 0, 'var(--orange)'],
+      [t('rc.medium'), (sev['中危'] || 0), 'var(--yellow)'],
       [t('rc.alive'), (s.assets && s.assets.alive) || 0, 'var(--text)'],
       [t('rc.ports'), (s.assets && s.assets.ports) || 0, 'var(--text)']];
     $('reportSummary').innerHTML = cards.map(([l, v, c]) => `<div class="rs-card"><div class="rs-num" style="color:${c}">${esc(v)}</div><div class="rs-lbl">${esc(l)}</div></div>`).join('');

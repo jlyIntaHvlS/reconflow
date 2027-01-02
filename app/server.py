@@ -35,7 +35,7 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 STATIC = ROOT / "app" / "static"
-VERSION = "3.2.0"
+VERSION = "3.2.1"
 
 
 class ReconServer(ThreadingHTTPServer):
