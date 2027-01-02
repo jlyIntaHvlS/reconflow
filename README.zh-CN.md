@@ -13,7 +13,7 @@
 
 | 单次扫描总览 | 公司资产 | 设置与 AI |
 | --- | --- | --- |
-| ![单次扫描](docs/screenshots/overview.png) | ![公司资产](docs/screenshots/company.png) | ![设置](docs/screenshots/settings.png) |
+| ![单次扫描](https://raw.githubusercontent.com/jlyIntaHvlS/reconflow/main/docs/screenshots/overview.png) | ![公司资产](https://raw.githubusercontent.com/jlyIntaHvlS/reconflow/main/docs/screenshots/company.png) | ![设置](https://raw.githubusercontent.com/jlyIntaHvlS/reconflow/main/docs/screenshots/settings.png) |
 
 ---
 

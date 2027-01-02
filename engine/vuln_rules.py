@@ -22,7 +22,7 @@ CATEGORIES = ["互联网暴露面", "未授权访问", "敏感信息泄露", "�
 
 
 def vuln(rule, title, severity, category, asset, url, description, evidence,
-         remediation, confidence="疑似", cwe="", owasp="", cve="", source="ReconFlow 内置规则"):
+         remediation, confidence="疑似", cwe="", owasp="", cve="", source="ReconFlow built-in rules"):
     return {
         "rule": rule, "title": title, "severity": severity, "category": category,
         "asset": asset, "url": url, "description": description,
@@ -50,21 +50,21 @@ def _body(resp: dict) -> str:
 
 # =========================================================================== 响应头 / 配置
 SECURITY_HEADERS = [
-    ("strict-transport-security", "HSTS 缺失（未强制 HTTPS）", "低危", "CWE-319",
-     "A05 安全配置错误", "未检测到 Strict-Transport-Security，存在 SSL Strip 降级与明文传输风险。",
-     "全站启用 HTTPS 并配置 Strict-Transport-Security: max-age=31536000; includeSubDomains。"),
-    ("content-security-policy", "CSP 内容安全策略缺失", "低危", "CWE-1021",
-     "A05 安全配置错误", "未检测到 Content-Security-Policy，XSS 与数据注入的利用难度显著降低。",
-     "配置 CSP 并禁用 unsafe-inline/unsafe-eval，逐步启用 report-only 观察。"),
-    ("x-frame-options", "X-Frame-Options 缺失（点击劫持）", "低危", "CWE-1021",
-     "A05 安全配置错误", "未检测到 X-Frame-Options/CSP frame-ancestors，页面可被嵌套实施点击劫持。",
-     "设置 X-Frame-Options: DENY 或 CSP frame-ancestors 'none'。"),
-    ("x-content-type-options", "X-Content-Type-Options 缺失（MIME 嗅探）", "低危", "CWE-430",
-     "A05 安全配置错误", "未检测到 nosniff，浏览器可能按错误 MIME 解析响应导致脚本执行。",
-     "设置 X-Content-Type-Options: nosniff。"),
-    ("referrer-policy", "Referrer-Policy 缺失（来源泄露）", "信息", "CWE-200",
-     "A01 失效的访问控制", "未设置来源策略，URL 中的敏感参数可能通过 Referer 泄露给第三方。",
-     "设置 Referrer-Policy: strict-origin-when-cross-origin。"),
+    ("strict-transport-security", "HSTS missing (HTTPS not enforced)", "低危", "CWE-319",
+     "A05 Security Misconfiguration", "Strict-Transport-Security not detected; risk of SSL Strip downgrade and plaintext transmission.",
+     "Enable HTTPS site-wide and configure Strict-Transport-Security: max-age=31536000; includeSubDomains."),
+    ("content-security-policy", "Missing Content Security Policy (CSP)", "低危", "CWE-1021",
+     "A05 Security Misconfiguration", "No Content-Security-Policy detected; XSS and data injection are significantly easier to exploit.",
+     "Configure CSP, disable unsafe-inline/unsafe-eval, and gradually enable report-only to observe."),
+    ("x-frame-options", "Missing X-Frame-Options (clickjacking)", "低危", "CWE-1021",
+     "A05 Security Misconfiguration", "No X-Frame-Options/CSP frame-ancestors detected; the page can be framed for clickjacking.",
+     "Set X-Frame-Options: DENY or CSP frame-ancestors 'none'."),
+    ("x-content-type-options", "Missing X-Content-Type-Options (MIME sniffing)", "低危", "CWE-430",
+     "A05 Security Misconfiguration", "nosniff not detected; browsers may misinterpret the response MIME type, leading to script execution.",
+     "Set X-Content-Type-Options: nosniff."),
+    ("referrer-policy", "Missing Referrer-Policy (referrer leakage)", "信息", "CWE-200",
+     "A01 Broken Access Control", "No referrer policy is set; sensitive URL parameters may leak to third parties via Referer.",
+     "Set Referrer-Policy: strict-origin-when-cross-origin."),
 ]
 
 
@@ -78,7 +78,7 @@ def rule_security_headers(ctx):
                 continue
             if not _hdr(r, h):
                 yield vuln("RF-HDR-" + h.upper(), title, sev, "安全配置缺陷", host, url, desc,
-                           f"响应头中缺少 {h}", fix, "确认", cwe, owasp)
+                           f"Missing {h} in response headers", fix, "确认", cwe, owasp)
 
 
 def rule_cors(ctx):
@@ -88,11 +88,11 @@ def rule_cors(ctx):
         acac = h.get("access-control-allow-credentials", "")
         if acao and (acao.strip() == "*" or "null" in acao.lower()):
             sev = "高危" if acac.lower() == "true" else "中危"
-            yield vuln("RF-CORS-01", "CORS 跨源策略过于宽松", sev, "安全配置缺陷",
+            yield vuln("RF-CORS-01", "CORS policy is overly permissive", sev, "安全配置缺陷",
                        _host(r.get("url", "")), r.get("url", ""),
-                       "Access-Control-Allow-Origin 配置为通配符/null" + (" 且允许携带凭据，可被任意站点跨域读取敏感数据。" if acac.lower() == "true" else "，存在跨域数据读取风险。"),
+                       "Access-Control-Allow-Origin configured as wildcard/null" + ("and allows credentials to be included, enabling cross-origin reading of sensitive data by any site." if acac.lower() == "true" else ", creating a cross-origin data read risk."),
                        f"ACAO: {acao} | ACAC: {acac or '-'}",
-                       "使用严格的源白名单，禁止 * 与 null；允许凭据时不得使用通配符。", "确认", "CWE-942", "A05 安全配置错误")
+                       "Use a strict origin whitelist; disallow * and null; do not use wildcards when credentials are allowed.", "确认", "CWE-942", "A05 Security Misconfiguration")
 
 
 def rule_version_disclosure(ctx):
@@ -103,12 +103,12 @@ def rule_version_disclosure(ctx):
         if xpb:
             leaks.append(f"X-Powered-By: {xpb}")
         if leaks:
-            yield vuln("RF-INFO-01", "中间件/框架版本信息泄露", "低危", "敏感信息泄露",
+            yield vuln("RF-INFO-01", "Middleware/framework version information leak", "低危", "敏感信息泄露",
                        _host(r.get("url", "")), r.get("url", ""),
-                       "响应头直接暴露组件及版本，便于攻击者精准匹配 Nday 漏洞。",
+                       "Response headers directly expose components and versions, helping attackers precisely match Nday vulnerabilities.",
                        " | ".join(leaks),
-                       "隐藏版本号（server_tokens off / 移除 X-Powered-By），并保持组件及时更新。",
-                       "确认", "CWE-200", "A05 安全配置错误")
+                       "Hide version numbers (server_tokens off / remove X-Powered-By) and keep components updated promptly.",
+                       "确认", "CWE-200", "A05 Security Misconfiguration")
 
 
 def rule_cookie_flags(ctx):
@@ -118,34 +118,34 @@ def rule_cookie_flags(ctx):
             continue
         if "httponly" not in sc.lower() or "secure" not in sc.lower() or "samesite" not in sc.lower():
             missing = [f for f in ("HttpOnly", "Secure", "SameSite") if f.lower() not in sc.lower()]
-            yield vuln("RF-COOKIE-01", "会话 Cookie 安全属性缺失", "中危", "安全配置缺陷",
+            yield vuln("RF-COOKIE-01", "Session cookie security attributes missing", "中危", "安全配置缺陷",
                        _host(r.get("url", "")), r.get("url", ""),
-                       "会话 Cookie 缺少 " + "、".join(missing) + "，增大会话劫持与 CSRF 风险。",
+                       "Session cookie missing" + "、".join(missing) + ", increasing session hijacking and CSRF risks.",
                        f"Set-Cookie: {sc[:220]}",
-                       "为会话 Cookie 添加 HttpOnly、Secure、SameSite=Lax/Strict。",
-                       "确认", "CWE-614", "A05 安全配置错误")
+                       "Add HttpOnly, Secure, and SameSite=Lax/Strict to session cookies.",
+                       "确认", "CWE-614", "A05 Security Misconfiguration")
 
 
 # =========================================================================== 响应内容
 BODY_PATTERNS = [
-    ("RF-LEAK-01", "目录列表开启", "中危", "敏感信息泄露", r"Index of /|Directory listing for|<title>.*Directory of|Parent Directory",
-     "Web 服务器开启了目录索引，可直接枚举站点文件与备份。", "关闭 autoindex / 目录浏览，放置默认首页。", "CWE-548", "A01 失效的访问控制"),
-    ("RF-LEAK-02", "应用报错/堆栈信息泄露", "中危", "敏感信息泄露",
+    ("RF-LEAK-01", "Directory listing enabled", "中危", "敏感信息泄露", r"Index of /|Directory listing for|<title>.*Directory of|Parent Directory",
+     "Directory indexing is enabled on the web server, allowing direct enumeration of site files and backups.", "Disable autoindex / directory browsing and place a default index page.", "CWE-548", "A01 Broken Access Control"),
+    ("RF-LEAK-02", "Application errors/stack traces exposed", "中危", "敏感信息泄露",
      r"(Traceback \(most recent call last\)|java\.lang\.(Exception|RuntimeException)|Stack Trace:|at [\w.$]+\([\w.]+\.java:\d+\)|Warning: mysql_|SQL syntax.*near|Fatal error:|Unhandled Exception|System\.Web\.HttpException)",
-     "响应中返回异常堆栈或数据库报错，泄露框架、路径与 SQL 结构，常被用于构造进一步攻击。",
-     "统一错误页，关闭 debug/详细错误，日志落服务端。", "CWE-209", "A05 安全配置错误"),
-    ("RF-LEAK-03", "页面疑似泄露密钥/凭据", "严重", "敏感信息泄露",
+     "Responses return exception stacks or database errors, leaking framework, paths, and SQL structure, often used to craft further attacks.",
+     "Use unified error pages, disable debug/detailed errors, and log on the server.", "CWE-209", "A05 Security Misconfiguration"),
+    ("RF-LEAK-03", "Page appears to leak keys/credentials", "严重", "敏感信息泄露",
      r"(AKIA[0-9A-Z]{16}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----|password\s*[:=]\s*['\"][^'\"\s]{4,}|secret[_-]?key\s*[:=]\s*['\"][^'\"\s]{6,}|jdbc:[a-z]+://[^\s\"']+:[^\s\"']+@)",
-     "响应内容中匹配到疑似云 AccessKey、私钥或硬编码数据库凭据，属高优先级整改项。",
-     "立即轮换泄露凭据，清理页面/仓库中的敏感信息，接入密钥管理服务与扫描门禁。", "CWE-798", "A07 身份识别与认证失效"),
-    ("RF-LEAK-04", "phpinfo / 调试探针页面", "中危", "敏感信息泄露",
+     "Suspected cloud AccessKey, private key, or hardcoded database credential matched in response content; this is a high-priority remediation item.",
+     "Immediately rotate leaked credentials, remove sensitive information from pages/repositories, and integrate a secrets management service and scanning gates.", "CWE-798", "A07 Identification and Authentication Failures"),
+    ("RF-LEAK-04", "phpinfo / debug probe page", "中危", "敏感信息泄露",
      r"(phpinfo\(\)|PHP Version \d|allow_url_include|<title>phpinfo\(\)|Server API|Loaded Configuration File)",
-     "探测到 phpinfo 类调试页面，泄露环境配置、扩展与绝对路径。",
-     "删除调试探针，禁止生产环境暴露诊断页面。", "CWE-200", "A05 安全配置错误"),
-    ("RF-LEAK-05", "测试/遗留系统特征", "中危", "互联网暴露面",
-     r"(<title>.*(测试环境|Test Environment|UAT|staging|demo|预发布|开发环境)|Welcome to (nginx|Apache|Tomcat)|It works!|Whitelabel Error Page|Welcome to JBoss|默认页面)",
-     "发现测试/遗留/默认页面资产，影子资产是外部攻击者优先突破的入口。",
-     "下线或收敛非必要系统，纳入资产台账并做访问控制。", "CWE-1188", "A05 安全配置错误"),
+     "Detected a phpinfo-like debug page exposing environment configuration, extensions, and absolute paths.",
+     "Remove debug probes and prohibit diagnostic pages in production.", "CWE-200", "A05 Security Misconfiguration"),
+    ("RF-LEAK-05", "Test/legacy system indicators", "中危", "互联网暴露面",
+     r"(<title>.*(test environment|Test Environment|UAT|staging|demo|pre-release|development environment)|Welcome to (nginx|Apache|Tomcat)|It works!|Whitelabel Error Page|Welcome to JBoss|default page)",
+     "Found test/legacy/default page assets; shadow assets are prime entry points for external attackers.",
+     "Decommission or reduce unnecessary systems, add them to the asset inventory, and enforce access control.", "CWE-1188", "A05 Security Misconfiguration"),
 ]
 
 
@@ -158,38 +158,38 @@ def rule_body_patterns(ctx):
             m = re.search(pat, body, re.I)
             if m:
                 yield vuln(rid, title, sev, cat, _host(r.get("url", "")), r.get("url", ""), desc,
-                           "命中特征: " + re.sub(r"\s+", " ", body[max(0, m.start() - 60):m.end() + 120])[:260],
+                           "Matched indicators:" + re.sub(r"\s+", " ", body[max(0, m.start() - 60):m.end() + 120])[:260],
                            fix, "疑似" if rid != "RF-LEAK-01" else "确认", cwe, owasp)
 
 
 # =========================================================================== 敏感路径 / 未授权入口
 SENSITIVE_PATHS = [
-    (".git/config", "Git 仓库配置泄露", "高危", "未授权访问", r"\[core\]|repositoryformatversion", "可被还原源码与历史提交，泄露配置与凭据。", "删除 .git 目录，禁止 Web 根目录访问点文件。", "CWE-538", "A05"),
-    (".env", "环境变量/配置文件泄露", "严重", "敏感信息泄露", r"(APP_KEY|DB_PASSWORD|DB_HOST|AWS_|SECRET|PASSWORD|TOKEN|DATABASE_URL)", "配置文件常含数据库口令、云密钥与签名密钥，可直接导致失陷。", "立即轮换凭据，禁止配置文件放在 Web 根，加访问规则。", "CWE-538", "A05"),
-    (".git/HEAD", "Git 仓库文件暴露", "高危", "敏感信息泄露", r"^ref:|refs/heads", "可进一步拉取仓库对象还原源码。", "删除 .git 或配置静态资源拒绝规则。", "CWE-538", "A05"),
-    ("actuator/env", "Spring Boot Actuator 环境端点暴露", "高危", "未授权访问", r"(activeProfiles|propertySources|java.version|systemProperties)", "可读取环境变量、配置属性与脱敏前的敏感配置。", "只暴露 health/info，启用 Spring Security 保护 actuator。", "CWE-200", "A01"),
-    ("actuator/heapdump", "Actuator HeapDump 可下载", "严重", "未授权访问", "", "堆转储包含会话、口令与密钥明文，是常见高优先级打点项。", "禁用 heapdump 端点，限制 actuator 访问来源。", "CWE-200", "A01"),
-    ("actuator", "Spring Boot Actuator 端点暴露", "中危", "未授权访问", r"_links|self|health", "暴露应用内部端点清单，为后续利用提供入口地图。", "按需暴露端点并加鉴权。", "CWE-200", "A05"),
-    ("swagger-ui/index.html", "Swagger API 文档暴露", "中危", "互联网暴露面", r"swagger|Swagger UI", "接口文档暴露可直接枚举 API 与参数，便于未授权调用。", "生产环境关闭文档或加认证与来源限制。", "CWE-200", "A05"),
-    ("v2/api-docs", "Swagger API 定义暴露", "中危", "互联网暴露面", r"swagger|paths|definitions", "完整接口定义泄露。", "生产环境关闭或鉴权。", "CWE-200", "A05"),
-    ("druid/index.html", "Druid 监控页未授权访问", "高危", "未授权访问", r"Druid|数据源|SQL", "泄露数据源、SQL 与会话信息。", "关闭监控页或添加认证与来源 IP 白名单。", "CWE-306", "A01"),
-    ("nacos/", "Nacos 控制台暴露", "高危", "未授权访问", r"nacos|Nacos", "可读取配置、添加用户（CVE-2021-29441 类）。", "开启鉴权、更换默认密钥、限制来源。", "CWE-306", "A07"),
-    ("jenkins/", "Jenkins 控制台暴露", "高危", "弱口令/管理入口", r"Jenkins|Dashboard|hudson", "未授权脚本控制台可直接拿服务器权限，弱口令是常见主要突破口。", "启用认证与授权策略，收敛至内网。", "CWE-306", "A07"),
-    ("manager/html", "Tomcat Manager 后台暴露", "高危", "弱口令/管理入口", r"Tomcat|Manager App|Applications", "弱口令登录后可部署 WAR 包 getshell。", "删除 manager 应用或限制来源、启用强口令与锁定策略。", "CWE-306", "A07"),
-    ("console", "WebLogic 控制台暴露", "高危", "弱口令/管理入口", r"WebLogic|Oracle|console", "结合历史反序列化漏洞与弱口令可直接失陷。", "限制 console 访问来源、安装最新 PSU、禁用 T3。", "CWE-306", "A07"),
-    ("phpmyadmin/", "phpMyAdmin 暴露", "高危", "弱口令/管理入口", r"phpMyAdmin|pma_", "数据库管理入口暴露，弱口令可直接控制数据库。", "限制来源、改名、升级，禁止 root 远程登录。", "CWE-306", "A07"),
-    ("adminer.php", "Adminer 数据库管理暴露", "高危", "弱口令/管理入口", r"Adminer|SQL", "单文件数据库管理入口暴露。", "移除或限制来源，加认证。", "CWE-306", "A07"),
-    ("solr/", "Solr 管理界面暴露", "高危", "未授权访问", r"Solr|Dashboard", "可读取核心配置，历史存在未授权 RCE 链。", "开启认证并限制来源。", "CWE-306", "A01"),
-    ("_cat/indices", "Elasticsearch 未授权访问", "严重", "未授权访问", r"index|docs\.count|health", "可读写全部索引数据，历史版本存在 RCE。", "开启 xpack 认证，禁止 9200 公网暴露。", "CWE-306", "A01"),
-    ("kibana", "Kibana 控制台暴露", "中危", "互联网暴露面", r"kibana|Kibana|elastic", "日志与监控数据可能含敏感信息。", "开启认证与来源限制。", "CWE-306", "A01"),
-    ("minio", "MinIO 对象存储控制台暴露", "中危", "弱口令/管理入口", r"MinIO|minio", "对象存储入口暴露，弱口令或历史漏洞可致数据泄露。", "收敛入口、更换默认凭据、升级。", "CWE-306", "A07"),
-    ("grafana", "Grafana 控制台暴露", "中危", "弱口令/管理入口", r"grafana|Grafana", "存在默认口令与历史任意文件读取漏洞。", "修改默认口令、升级、限制来源。", "CWE-306", "A07"),
-    ("backup.zip", "备份压缩包可下载", "高危", "敏感信息泄露", "", "备份文件常含源码与配置，可能直接泄露凭据。", "移出 Web 根目录并做访问审计。", "CWE-538", "A05"),
-    ("backup.sql", "数据库备份可下载", "严重", "敏感信息泄露", "", "数据库结构与其他用户数据整体泄露。", "立即删除线上备份文件并排查是否已泄露。", "CWE-538", "A05"),
-    ("www.zip", "站点源码压缩包可下载", "高危", "敏感信息泄露", "", "源码泄露便于审计出更多漏洞。", "移出 Web 根目录。", "CWE-538", "A05"),
-    ("web.config", "Web.config 配置泄露", "高危", "敏感信息泄露", r"configuration|connectionStrings|appSettings", "常含数据库连接串与密钥。", "禁止配置文件读取，轮换凭据。", "CWE-538", "A05"),
-    ("WEB-INF/web.xml", "Java Web 部署描述文件泄露", "中危", "敏感信息泄露", r"web-app|servlet", "泄露内部路由与组件配置。", "禁止 WEB-INF 访问。", "CWE-538", "A05"),
-    (".DS_Store", ".DS_Store 文件泄露", "低危", "敏感信息泄露", "", "可枚举目录中的文件名。", "删除并禁止点文件访问。", "CWE-538", "A05"),
+    (".git/config", "Git repository configuration leak", "高危", "未授权访问", r"\[core\]|repositoryformatversion", "Source code and commit history can be recovered, leaking configuration and credentials.", "Delete the .git directory and block access to dotfiles in the web root.", "CWE-538", "A05"),
+    (".env", "Environment variable/configuration file leak", "严重", "敏感信息泄露", r"(APP_KEY|DB_PASSWORD|DB_HOST|AWS_|SECRET|PASSWORD|TOKEN|DATABASE_URL)", "Configuration files often contain database passwords, cloud keys, and signing keys, which can directly lead to compromise.", "Rotate credentials immediately, keep configuration files out of the web root, and add access rules.", "CWE-538", "A05"),
+    (".git/HEAD", "Git repository files exposed", "高危", "敏感信息泄露", r"^ref:|refs/heads", "Repository objects can be fetched further to reconstruct source code.", "Remove .git or configure static resource deny rules.", "CWE-538", "A05"),
+    ("actuator/env", "Spring Boot Actuator env endpoint exposed", "高危", "未授权访问", r"(activeProfiles|propertySources|java.version|systemProperties)", "Can read environment variables, configuration properties, and unmasked sensitive configuration.", "Expose only health/info and enable Spring Security to protect actuator.", "CWE-200", "A01"),
+    ("actuator/heapdump", "Actuator HeapDump is downloadable", "严重", "未授权访问", "", "Heap dumps contain plaintext sessions, passwords, and keys, making them a common high-priority entry point.", "Disable the heapdump endpoint and restrict actuator access sources.", "CWE-200", "A01"),
+    ("actuator", "Spring Boot Actuator endpoints exposed", "中危", "未授权访问", r"_links|self|health", "Exposes a list of internal application endpoints, providing an entry map for subsequent exploitation.", "Expose endpoints only as needed and add authentication.", "CWE-200", "A05"),
+    ("swagger-ui/index.html", "Swagger API documentation exposed", "中危", "互联网暴露面", r"swagger|Swagger UI", "Exposed API documentation allows direct enumeration of APIs and parameters, facilitating unauthorized calls.", "Disable documentation in production or add authentication and origin restrictions.", "CWE-200", "A05"),
+    ("v2/api-docs", "Swagger API definition exposed", "中危", "互联网暴露面", r"swagger|paths|definitions", "Full API definition leaked.", "Disable in production or require authentication.", "CWE-200", "A05"),
+    ("druid/index.html", "Unauthenticated access to Druid monitoring page", "高危", "未授权访问", r"Druid|Data source|SQL", "Leaks data sources, SQL, and session information.", "Disable the monitoring page or add authentication and a source IP whitelist.", "CWE-306", "A01"),
+    ("nacos/", "Nacos console exposed", "高危", "未授权访问", r"nacos|Nacos", "Can read configuration and add users (CVE-2021-29441-like).", "Enable authentication, replace default keys, and restrict sources.", "CWE-306", "A07"),
+    ("jenkins/", "Jenkins console exposed", "高危", "弱口令/管理入口", r"Jenkins|Dashboard|hudson", "Unauthorized script console can directly grant server access; weak passwords are a common primary entry point.", "Enable authentication and authorization policies and restrict access to the internal network.", "CWE-306", "A07"),
+    ("manager/html", "Tomcat Manager admin interface exposed", "高危", "弱口令/管理入口", r"Tomcat|Manager App|Applications", "After logging in with a weak password, a WAR package can be deployed to getshell.", "Remove the manager application or restrict origins, enable strong passwords, and lockout policies.", "CWE-306", "A07"),
+    ("console", "WebLogic console exposed", "高危", "弱口令/管理入口", r"WebLogic|Oracle|console", "Historical deserialization vulnerabilities plus weak passwords allow direct compromise.", "Restrict console access by source, install the latest PSU, and disable T3.", "CWE-306", "A07"),
+    ("phpmyadmin/", "phpMyAdmin exposed", "高危", "弱口令/管理入口", r"phpMyAdmin|pma_", "Database admin interface exposed; weak passwords can lead to direct database control.", "Restrict sources, rename, upgrade, and prohibit remote root login.", "CWE-306", "A07"),
+    ("adminer.php", "Adminer database management exposed", "高危", "弱口令/管理入口", r"Adminer|SQL", "Single-file database admin interface exposed.", "Remove or restrict sources and add authentication.", "CWE-306", "A07"),
+    ("solr/", "Solr admin interface exposed", "高危", "未授权访问", r"Solr|Dashboard", "Core configuration is readable, and there is a historical unauthenticated RCE chain.", "Enable authentication and restrict origins.", "CWE-306", "A01"),
+    ("_cat/indices", "Elasticsearch unauthorized access", "严重", "未授权访问", r"index|docs\.count|health", "Read/write access to all index data; historical versions have RCE.", "Enable xpack authentication and block public exposure of port 9200.", "CWE-306", "A01"),
+    ("kibana", "Kibana console exposed", "中危", "互联网暴露面", r"kibana|Kibana|elastic", "Logs and monitoring data may contain sensitive information.", "Enable authentication and origin restrictions.", "CWE-306", "A01"),
+    ("minio", "MinIO object storage console is exposed", "中危", "弱口令/管理入口", r"MinIO|minio", "Object storage endpoint is exposed; weak credentials or legacy vulnerabilities can lead to data leakage.", "Restrict entry points, change default credentials, and upgrade.", "CWE-306", "A07"),
+    ("grafana", "Grafana console exposed", "中危", "弱口令/管理入口", r"grafana|Grafana", "Default credentials and a legacy arbitrary file read vulnerability exist.", "Change default passwords, upgrade, and restrict origins.", "CWE-306", "A07"),
+    ("backup.zip", "Backup archive is downloadable", "高危", "敏感信息泄露", "", "Backup files often contain source code and configuration, potentially leaking credentials directly.", "Move outside the web root and audit access.", "CWE-538", "A05"),
+    ("backup.sql", "Database backup is downloadable", "严重", "敏感信息泄露", "", "Full leakage of database schema and other users' data.", "Immediately delete online backup files and investigate whether they have leaked.", "CWE-538", "A05"),
+    ("www.zip", "Site source code archive is downloadable", "高危", "敏感信息泄露", "", "Source code leaks facilitate auditing for more vulnerabilities.", "Move it out of the web root directory.", "CWE-538", "A05"),
+    ("web.config", "Web.config configuration leak", "高危", "敏感信息泄露", r"configuration|connectionStrings|appSettings", "Often contains database connection strings and keys.", "Disable configuration file reading and rotate credentials.", "CWE-538", "A05"),
+    ("WEB-INF/web.xml", "Java Web deployment descriptor leaked", "中危", "敏感信息泄露", r"web-app|servlet", "Leaks internal routes and component configuration.", "Deny access to WEB-INF.", "CWE-538", "A05"),
+    (".DS_Store", ".DS_Store file leak", "低危", "敏感信息泄露", "", "Filenames in the directory can be enumerated.", "Delete and block access to dotfiles.", "CWE-538", "A05"),
 ]
 
 
@@ -207,32 +207,32 @@ def rule_sensitive_paths(ctx):
                 continue
             if status in (301, 302, 403):
                 sev = "低危"
-                title = title + "（存在但受限）"
+                title = title + "(Present but restricted)"
                 confidence = "疑似"
             else:
                 confidence = "确认" if (not pat or re.search(pat, body, re.I)) else "疑似"
             yield vuln("RF-PATH-" + key.replace("/", "-").replace(".", "").upper(), title, sev, cat,
-                       _host(url), url, desc, f"HTTP {status} | Content-Length: {p.get('length', 0)} | 路径特征: {key}",
+                       _host(url), url, desc, f"HTTP {status} | Content-Length: {p.get('length', 0)} | path signature: {key}",
                        fix, confidence, cwe, owasp)
 
 
 def rule_admin_entries(ctx):
-    """管理后台暴露（弱口令排查入口，只提示不做爆破）。"""
-    pats = [("/admin", "管理后台"), ("/login", "登录入口"), ("/console", "管理控制台"),
-            ("/wp-login.php", "WordPress 登录"), ("/administrator", "管理后台"),
-            ("/user/login", "用户登录"), ("/auth/login", "认证入口"), ("/vpn", "VPN 入口")]
+    """Admin panel exposed (weak-password check entry; alerts only, no brute force)."""
+    pats = [("/admin", "Admin Console"), ("/login", "Login entry"), ("/console", "Management console"),
+            ("/wp-login.php", "WordPress login"), ("/administrator", "Admin Console"),
+            ("/user/login", "User login"), ("/auth/login", "Authentication entry point"), ("/vpn", "VPN entry point")]
     for p in ctx["paths"]:
         if p.get("status", 0) != 200:
             continue
         path = urlparse(p.get("url", "")).path.lower()
         for key, name in pats:
-            if path.rstrip("/") == key and re.search(r"(password|passwd|登录|username|user[name]?\s*=|type=[\"']?password)", _body(p), re.I):
-                yield vuln("RF-ADMIN-01", f"{name}暴露于互联网", "中危", "弱口令/管理入口",
+            if path.rstrip("/") == key and re.search(r"(password|passwd|login|username|user[name]?\s*=|type=[\"']?password)", _body(p), re.I):
+                yield vuln("RF-ADMIN-01", f"{name} is exposed to the internet", "中危", "弱口令/管理入口",
                            _host(p.get("url", "")), p.get("url", ""),
-                           "管理/登录入口直接暴露在公网，属于口令账号排查与攻击路径预判的重点对象。",
-                           f"HTTP 200 | 页面含口令输入表单 | {key}",
-                           "限制来源 IP、启用验证码/失败锁定/MFA，排查弱口令与测试账号。",
-                           "疑似", "CWE-307", "A07 身份识别与认证失效")
+                           "Admin/login entry points are directly exposed to the public internet, making them key targets for password/account review and attack-path assessment.",
+                           f"HTTP 200 | page contains password input form | {key}",
+                           "Restrict source IPs, enable CAPTCHA/lockout/MFA, and check for weak passwords and test accounts.",
+                           "疑似", "CWE-307", "A07 Identification and Authentication Failures")
                 break
 
 
@@ -243,13 +243,13 @@ def rule_high_risk_ports(ctx):
         port = int(p.get("port", 0))
         if port in HIGH_RISK_PORTS:
             host = p.get("host", "")
-            yield vuln(f"RF-PORT-{port}", f"高危端口暴露：{port} ({p.get('service','')})",
+            yield vuln(f"RF-PORT-{port}", f"High-risk port exposed: {port} ({p.get('service','')})",
                        "严重" if port in (2375, 6379, 9200, 27017, 445, 2181, 11211) else "高危",
                        "互联网暴露面", host, f"{host}:{port}",
-                       HIGH_RISK_PORTS[port] + "。按暴露面收敛要求，非必要端口应关闭或做来源白名单。",
-                       f"TCP {port} 开放 | Banner: {(p.get('banner') or '-')[:160]}",
-                       "关闭非必要服务；必须开放的做 ACL 白名单、强口令/认证、补丁与日志审计；数据库/缓存类禁止公网暴露。",
-                       "确认", "CWE-1188", "A05 安全配置错误")
+                       HIGH_RISK_PORTS[port] + "Per exposure surface reduction requirements, non-essential ports should be closed or restricted to a source whitelist.",
+                       f"TCP {port} open | Banner: {(p.get('banner') or '-')[:160]}",
+                       "Disable non-essential services; for those that must be exposed, apply ACL whitelists, strong passwords/authentication, patches, and log auditing; never expose databases/caches to the public internet.",
+                       "确认", "CWE-1188", "A05 Security Misconfiguration")
 
 
 def rule_service_banner(ctx):
@@ -260,11 +260,11 @@ def rule_service_banner(ctx):
         if "ssh-" in b and re.search(r"openssh[_-]?([0-7]\.|[0-9]\.[0-9]p?[1-9]?)", b):
             pass
         if re.search(r"(redis_version|elasticsearch|mongodb|memcached|docker|zookeeper|nacos)", b):
-            yield vuln("RF-SVC-01", "服务指纹确认未授权访问风险组件", "高危", "未授权访问",
+            yield vuln("RF-SVC-01", "Service fingerprinting identifies components at risk of unauthorized access.", "高危", "未授权访问",
                        p.get("host", ""), f"{p.get('host','')}:{p.get('port','')}",
-                       "Banner 明确暴露为缓存/搜索/容器/配置中心类组件，此类组件历史上因未授权访问被大量利用。",
-                       f"Banner: {b[:200]}", "开启认证、绑定内网、限制来源并升级至安全版本。",
-                       "疑似", "CWE-306", "A01 失效的访问控制")
+                       "Banner explicitly exposes cache/search/container/config center components, which have historically been widely exploited via unauthorized access.",
+                       f"Banner: {b[:200]}", "Enable authentication, bind to the internal network, restrict origins, and upgrade to a secure version.",
+                       "疑似", "CWE-306", "A01 Broken Access Control")
 
 
 # =========================================================================== 组件 CVE
@@ -275,16 +275,16 @@ def rule_component_cves(ctx):
             cve, ver = hit["cve"], hit["version"]
             if hit["confirmed_by_version"]:
                 sev, conf = hit["severity"], "确认"
-                ev = f"指纹识别 {hit['component']} {ver}，版本命中受影响范围（{hit['affected']}）"
+                ev = f"Fingerprint: {hit['component']} {ver}, version falls within affected range ({hit['affected']})"
             else:
                 sev = "中危" if hit["severity"] in ("严重", "高危") else "低危"
                 conf = "疑似"
                 ev = f"指纹识别 {hit['component']} {ver or '(版本未暴露)'}；{hit['affected']} 需人工/模板验证"
             yield vuln("RF-CVE-" + re.sub(r"[^A-Za-z0-9]", "", cve)[:24],
-                       f"{cve} {hit['component']} 已知高危漏洞" + ("" if conf == "确认" else "（需验证）"),
+                       f"{cve} {hit['component']} known high-risk vulnerability" + ("" if conf == "确认" else "(requires verification)"),
                        sev, "已知高危漏洞", host, r.get("url", ""), hit["description"], ev,
-                       hit["remediation"], conf, "", "A06 自带缺陷和过时的组件", cve,
-                       "ReconFlow 指纹版本比对")
+                       hit["remediation"], conf, "", "A06 Inherent Defects and Outdated Components", cve,
+                       "ReconFlow fingerprint version comparison")
 
 
 # =========================================================================== 传输与证书
@@ -292,34 +292,34 @@ def rule_tls(ctx):
     for t in ctx["tls"]:
         host, dl = t.get("host", ""), t.get("days_left")
         if dl is not None and dl < 0:
-            yield vuln("RF-TLS-01", "HTTPS 证书已过期", "中危", "传输与证书", host, f"https://{host}",
-                       "证书过期会导致客户端告警、降级与中间人风险，属于基础合规问题。",
-                       f"证书到期时间 {t.get('not_after')}，已过期 {-dl} 天",
-                       "更换有效证书并配置自动续期与到期告警。", "确认", "CWE-295", "A02 加密机制失效")
+            yield vuln("RF-TLS-01", "HTTPS certificate expired", "中危", "传输与证书", host, f"https://{host}",
+                       "Expired certificates cause client warnings, downgrade and MITM risks; this is a basic compliance issue.",
+                       f"Certificate expiry {t.get('not_after')}, expired {-dl} days ago",
+                       "Replace with a valid certificate and configure auto-renewal and expiration alerts.", "确认", "CWE-295", "A02 Cryptographic Failures")
         elif dl is not None and dl < 30:
-            yield vuln("RF-TLS-02", "HTTPS 证书即将过期", "低危", "传输与证书", host, f"https://{host}",
-                       "证书剩余有效期不足 30 天。", f"剩余 {dl} 天，到期 {t.get('not_after')}",
-                       "尽快续期并开启自动续期。", "确认", "CWE-295", "A02 加密机制失效")
+            yield vuln("RF-TLS-02", "HTTPS certificate expiring soon", "低危", "传输与证书", host, f"https://{host}",
+                       "Certificate has less than 30 days remaining.", f"{dl} days remaining; expires {t.get('not_after')}",
+                       "Renew as soon as possible and enable auto-renewal.", "确认", "CWE-295", "A02 Cryptographic Failures")
         if t.get("self_signed"):
-            yield vuln("RF-TLS-03", "自签名证书", "中危", "传输与证书", host, f"https://{host}",
-                       "使用自签名证书，客户端无法验证服务端身份，存在中间人风险。",
+            yield vuln("RF-TLS-03", "Self-signed certificate", "中危", "传输与证书", host, f"https://{host}",
+                       "Self-signed certificate in use; clients cannot verify server identity, posing a man-in-the-middle risk.",
                        f"Subject: {t.get('cert_subject')} | Issuer: {t.get('cert_issuer')}",
-                       "改用受信任 CA 签发证书。", "确认", "CWE-295", "A02 加密机制失效")
+                       "Use certificates issued by a trusted CA.", "确认", "CWE-295", "A02 Cryptographic Failures")
         if t.get("tls_version") in ("TLSv1", "TLSv1.1", "SSLv2", "SSLv3"):
-            yield vuln("RF-TLS-04", "启用已废弃的 TLS 协议", "高危", "传输与证书", host, f"https://{host}",
-                       "协商到 TLS 1.0/1.1 或 SSL 等已被判定不安全的协议，存在 POODLE/BEAST 类降级攻击风险。",
-                       f"协商版本: {t.get('tls_version')}", "禁用 TLS 1.1 及以下，仅保留 TLS 1.2/1.3。",
-                       "确认", "CWE-327", "A02 加密机制失效")
+            yield vuln("RF-TLS-04", "Deprecated TLS protocols enabled", "高危", "传输与证书", host, f"https://{host}",
+                       "Negotiates to protocols deemed insecure, such as TLS 1.0/1.1 or SSL, posing POODLE/BEAST downgrade attack risks.",
+                       f"Negotiated version: {t.get('tls_version')}", "Disable TLS 1.1 and below; keep only TLS 1.2/1.3.",
+                       "确认", "CWE-327", "A02 Cryptographic Failures")
 
 
 def rule_http_only(ctx):
     for r in ctx["alive"]:
         u = r.get("url", "")
         if u.startswith("http://") and r.get("status", 0) < 400:
-            yield vuln("RF-TLS-05", "站点仍可通过明文 HTTP 访问", "中危", "传输与证书",
-                       _host(u), u, "登录凭据与业务数据可能以明文传输，属于高风险项。",
-                       f"HTTP {r.get('status')} 可访问，未强制跳转 HTTPS",
-                       "全站 301 跳转 HTTPS 并开启 HSTS。", "确认", "CWE-319", "A02 加密机制失效")
+            yield vuln("RF-TLS-05", "The site is still accessible over plaintext HTTP", "中危", "传输与证书",
+                       _host(u), u, "Login credentials and business data may be transmitted in plaintext, which is a high-risk item.",
+                       f"HTTP {r.get('status')} accessible, no forced HTTPS redirect",
+                       "Redirect the entire site to HTTPS with 301 and enable HSTS.", "确认", "CWE-319", "A02 Cryptographic Failures")
 
 
 def rule_methods(ctx):
@@ -331,11 +331,11 @@ def rule_methods(ctx):
             continue
         dangerous = [m for m in ("PUT", "DELETE", "TRACE", "PATCH") if m in allow.upper()]
         if dangerous:
-            yield vuln("RF-METHOD-01", "危险 HTTP 方法可用", "高危" if ("PUT" in dangerous or "DELETE" in dangerous) else "中危",
+            yield vuln("RF-METHOD-01", "Dangerous HTTP methods are available", "高危" if ("PUT" in dangerous or "DELETE" in dangerous) else "中危",
                        "安全配置缺陷", _host(r.get("url", "")), r.get("url", ""),
-                       "允许 PUT/DELETE 可能直接上传 Webshell 或删除资源；TRACE 可导致跨站跟踪（XST）。",
-                       f"Allow: {allow[:200]}", "禁用不必要的 HTTP 方法，WebDAV 与 TRACE 一律关闭。",
-                       "疑似", "CWE-650", "A05 安全配置错误")
+                       "Allowing PUT/DELETE may enable direct Webshell upload or resource deletion; TRACE can lead to Cross-Site Tracing (XST).",
+                       f"Allow: {allow[:200]}", "Disable unnecessary HTTP methods; turn off WebDAV and TRACE entirely.",
+                       "疑似", "CWE-650", "A05 Security Misconfiguration")
 
 
 # =========================================================================== 域名 / 解析
@@ -352,34 +352,34 @@ def rule_takeover(ctx):
         cname = (d.get("cname") or "").lower()
         for suffix, provider in TAKEOVER.items():
             if cname.endswith(suffix) and not d.get("ips"):
-                yield vuln("RF-DNS-01", f"疑似子域接管（{provider}）", "高危", "子域接管",
+                yield vuln("RF-DNS-01", f"Suspected subdomain takeover ({provider})", "高危", "子域接管",
                            d.get("host", ""), f"https://{d.get('host','')}",
-                           f"CNAME 指向 {provider} 但当前无 A 记录解析，攻击者可能注册同名服务接管该子域。",
-                           f"CNAME: {cname} | A: 无",
-                           "清理失效 DNS 记录或回收对应云服务资源，建立子域生命周期管理。",
-                           "疑似", "CWE-350", "A05 安全配置错误")
+                           f"CNAME points to {provider} but currently no A record resolves; an attacker may register a same-name service to take over the subdomain.",
+                           f"CNAME: {cname} | A: none",
+                           "Clean up stale DNS records or reclaim the corresponding cloud service resources, and establish subdomain lifecycle management.",
+                           "疑似", "CWE-350", "A05 Security Misconfiguration")
                 break
 
 
 def rule_wildcard(ctx):
     if ctx.get("wildcard"):
-        yield vuln("RF-DNS-02", "DNS 泛解析开启", "低危", "域名与解析", ctx["root"], ctx["root"],
-                   "泛解析会放大子域枚举误报，也常被用于钓鱼子域与绕过域名白名单。",
-                   "随机子域可正常解析", "收敛泛解析范围，对关键业务使用精确记录并做监控。",
-                   "确认", "CWE-350", "A05 安全配置错误")
+        yield vuln("RF-DNS-02", "DNS wildcard resolution enabled", "低危", "域名与解析", ctx["root"], ctx["root"],
+                   "Wildcard DNS amplifies false positives in subdomain enumeration and is often used for phishing subdomains and bypassing domain whitelists.",
+                   "Random subdomains resolve normally", "Limit wildcard DNS scope, use exact records for critical services, and monitor them.",
+                   "确认", "CWE-350", "A05 Security Misconfiguration")
 
 
 def rule_axfr(ctx):
     if ctx.get("axfr"):
-        yield vuln("RF-DNS-03", "DNS 域传送（AXFR）未限制", "高危", "域名与解析", ctx["root"], ctx["root"],
-                   "DNS 服务器允许任意来源执行域传送，可一次性获取全部子域与内部主机名。",
-                   f"AXFR 成功，NS: {ctx.get('axfr')}",
-                   "限制 allow-transfer 到指定从服务器，禁用公网 AXFR。", "确认", "CWE-200", "A05 安全配置错误")
+        yield vuln("RF-DNS-03", "Unrestricted DNS zone transfer (AXFR)", "高危", "域名与解析", ctx["root"], ctx["root"],
+                   "The DNS server allows zone transfers from any source, exposing all subdomains and internal hostnames at once.",
+                   f"AXFR succeeded, NS: {ctx.get('axfr')}",
+                   "Restrict allow-transfer to designated secondary servers and disable public AXFR.", "确认", "CWE-200", "A05 Security Misconfiguration")
 
 
 # =========================================================================== 汇总
 def evaluate(ctx: dict) -> list:
-    """执行全部规则，返回去重后的漏洞列表。"""
+    """Run all rules and return the deduplicated vulnerability list."""
     ctx.setdefault("alive", [])
     ctx.setdefault("paths", [])
     ctx.setdefault("ports", [])
@@ -400,8 +400,8 @@ def evaluate(ctx: dict) -> list:
                     seen.add(key)
                     out.append(v)
         except Exception as e:
-            out.append(vuln("RF-ENGINE-ERR", f"规则 {name} 执行异常", "信息", "安全配置缺陷",
-                            ctx["root"], "", str(e), "", "检查引擎日志", "疑似"))
+            out.append(vuln("RF-ENGINE-ERR", f"Rule {name} execution error", "信息", "安全配置缺陷",
+                            ctx["root"], "", str(e), "", "Check engine logs", "疑似"))
     out.sort(key=lambda x: (-SEV_ORDER.get(x["severity"], 0), x["rule"]))
     return out
 

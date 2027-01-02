@@ -301,3 +301,6 @@ select.input{height:34px;padding:0 6px}
 .issue-kind.k-waf,.issue-kind.k-firewall{color:var(--amber, #c9852a)}
 .issue-host{color:var(--text2)}
 .issue-detail{color:var(--fg, var(--foreground))}
+.pi-rename,.pi-del{background:none;border:none;color:var(--muted);cursor:pointer;font-size:11px;padding:0 2px;opacity:0;transition:opacity .15s}
+.project-item:hover .pi-rename,.project-item:hover .pi-del{opacity:1}
+.pi-rename:hover{color:var(--accent)}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ReconFlow 平台数据层：SQLite 持久化（项目 / 任务 / 资产 / 端口 / 漏洞 / 日志 / 阶段）。"""
+"""ReconFlow platform data layer: SQLite persistence (projects / tasks / assets / ports / vulnerabilities / logs / stages)."""
 from __future__ import annotations
 
 import json
@@ -23,7 +23,7 @@ def now():
 
 @contextmanager
 def conn():
-    """每个请求/操作一个连接，事务提交或回滚后关闭，避免连接泄漏。"""
+    """One connection per request/operation, closed after transaction commit or rollback to avoid connection leaks."""
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(str(DB_PATH), timeout=15)
     c.row_factory = sqlite3.Row
@@ -154,7 +154,7 @@ def get_project(pid):
 def create_task(project_id, profile, workdir):
     with _lock, conn() as c:
         cur = c.execute("INSERT INTO tasks(project_id,status,stage,progress,profile,started_at,workdir) VALUES(?,?,?,?,?,?,?)",
-                        (project_id, "queued", "准备中", 0, profile, now(), workdir))
+                        (project_id, "queued", "Preparing", 0, profile, now(), workdir))
         tid = cur.lastrowid
         c.execute("DELETE FROM stage_runs WHERE task_id=?", (tid,))
         return tid
@@ -377,7 +377,7 @@ _OUTPUT_ROOT = (ROOT / "output").resolve()
 
 
 def _rm_workdir(workdir):
-    """只清理 output/ 下任务自己的临时目录，避免误删任意路径。"""
+    """Only clean up the task's own temporary directory under output/ to avoid accidentally deleting arbitrary paths."""
     if not workdir:
         return
     try:
@@ -493,7 +493,7 @@ def get_issues(tid):
 
 
 def backup_db(keep: int = 15) -> str:
-    """在线备份 SQLite 数据库到 data/backups/（sqlite3 backup API），只保留最近 keep 份。"""
+    """Online backup of the SQLite database to data/backups/ (sqlite3 backup API), keeping only the most recent keep copies."""
     try:
         bdir = DB_PATH.parent / "backups"
         bdir.mkdir(parents=True, exist_ok=True)

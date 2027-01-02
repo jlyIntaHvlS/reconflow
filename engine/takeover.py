@@ -48,7 +48,7 @@ def match_fp(row: dict, body: str, status: int = 200) -> bool:
 
 
 def check(hosts, timeout: float = 6.0, max_hosts: int = 12):
-    """hosts: hosts.json 的行 [{host, cname, ...}]；返回 vuln 列表。"""
+    """hosts: rows of hosts.json [{host, cname, ...}]; returns a vuln list."""
     cands = []
     for h in hosts or []:
         host = (h.get("host") or "").strip()
@@ -66,26 +66,26 @@ def check(hosts, timeout: float = 6.0, max_hosts: int = 12):
             try:
                 socket.getaddrinfo(host, None)
             except Exception:
-                hit = "NXDOMAIN（记录悬空，无法解析）"
+                hit = "NXDOMAIN (dangling record, cannot resolve)"
         else:
             for scheme in ("https", "http"):
                 r = http_fetch(f"{scheme}://{host}/", timeout=timeout)
                 if isinstance(r, dict) and r.get("ok"):
                     if match_fp(row, r.get("body", ""), int(r.get("status", 200) or 200)):
-                        hit = f"{scheme}://{host}/ 命中特征: {row['fp'][:60]}"
+                        hit = f"{scheme}://{host}/ matched fingerprint: {row['fp'][:60]}"
                     break
         if not hit:
             continue
         out.append({
-            "rule": "RF-TAKEOVER", "title": f"疑似子域名接管：{host} → {row['engine']}（{cn}）",
-            "severity": "高危", "category": "子域名接管", "asset": host, "url": f"http://{host}/",
-            "description": f"{host} 的 CNAME 指向第三方服务 {cn}（{row['engine']}），但该资源在对方平台上不存在/未注册，"
-                           f"任何人都可能注册并接管这个子域名。",
+            "rule": "RF-TAKEOVER", "title": f"Suspected subdomain takeover: {host} → {row['engine']} ({cn})",
+            "severity": "高危", "category": "Subdomain takeover", "asset": host, "url": f"http://{host}/",
+            "description": f"{host}'s CNAME points to third-party service {cn} ({row['engine']}), but the resource does not exist/is not registered on that platform,"
+                           f"Anyone could register and take over this subdomain.",
             "evidence": f"CNAME {host} → {cn}；{hit}",
-            "remediation": "删除指向已下线资源的 CNAME 记录；若仍需使用该服务，在平台上重新认领并固定资源；建立子域下线流程与定期接管巡检。",
+            "remediation": "Remove CNAME records pointing to decommissioned resources; if the service is still needed, reclaim and pin the resource on the platform; establish a subdomain decommissioning process and regular takeover checks.",
             "remediation_en": "Remove the dangling CNAME record; re-claim the resource on the provider if still needed; "
                               "add a decommission checklist and periodic takeover monitoring.",
-            "confidence": "疑似", "cwe": "CWE-661", "owasp": "A05 安全配置错误", "cve": "", "cvss": 8.1,
-            "source": "Python 接管检测（can-i-take-over-xyz 指纹）",
+            "confidence": "疑似", "cwe": "CWE-661", "owasp": "A05 Security Misconfiguration", "cve": "", "cvss": 8.1,
+            "source": "Python takeover detection (can-i-take-over-xyz fingerprints)",
         })
     return out

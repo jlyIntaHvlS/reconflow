@@ -13,7 +13,7 @@
 
 | Single scan overview | Company assets | Settings & AI |
 | --- | --- | --- |
-| ![overview](docs/screenshots/overview.png) | ![company assets](docs/screenshots/company.png) | ![settings](docs/screenshots/settings.png) |
+| ![overview](https://raw.githubusercontent.com/jlyIntaHvlS/reconflow/main/docs/screenshots/overview.png) | ![company assets](https://raw.githubusercontent.com/jlyIntaHvlS/reconflow/main/docs/screenshots/company.png) | ![settings](https://raw.githubusercontent.com/jlyIntaHvlS/reconflow/main/docs/screenshots/settings.png) |
 
 ---
 

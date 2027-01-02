@@ -55,9 +55,9 @@ def create_company(name, domains, profile="standard", interval_hours=0, authoriz
     name = (name or "").strip()
     doms = parse_domains(domains)
     if not name:
-        raise ValueError("请输入公司名称")
+        raise ValueError("Please enter a company name")
     if not doms:
-        raise ValueError("至少填写一个合法的域名（如 example.com）")
+        raise ValueError("Enter at least one valid domain (e.g. example.com)")
     with db._lock, db.conn() as c:
         cur = c.execute("INSERT INTO companies(name,profile,interval_hours,authorized,created_at) VALUES(?,?,?,?,?)",
                         (name, normalize_profile(profile), _interval(interval_hours), 1 if authorized else 0, db.now()))
@@ -83,7 +83,7 @@ def get_domains(cid):
 def update_company(cid, name=None, domains=None, profile=None, interval_hours=None, authorized=None):
     co = get_company(cid)
     if not co:
-        raise ValueError("公司不存在")
+        raise ValueError("Company does not exist")
     sets, args = [], []
     if name is not None and str(name).strip():
         sets.append("name=?")
@@ -103,7 +103,7 @@ def update_company(cid, name=None, domains=None, profile=None, interval_hours=No
         if domains is not None:
             doms = parse_domains(domains)
             if not doms:
-                raise ValueError("至少保留一个合法的域名")
+                raise ValueError("Keep at least one valid domain")
             c.execute("DELETE FROM company_domains WHERE company_id=?", (int(cid),))
             for d in doms:
                 c.execute("INSERT OR IGNORE INTO company_domains(company_id,domain,created_at) VALUES(?,?,?)",
@@ -115,7 +115,7 @@ def set_ai(cid, enabled, interval_hours=0):
     """Enable/disable the AI periodic inspection for a company."""
     co = get_company(cid)
     if not co:
-        raise ValueError("公司不存在")
+        raise ValueError("Company does not exist")
     try:
         hours = int(interval_hours or 0)
     except (TypeError, ValueError):
@@ -228,17 +228,17 @@ def start_scan(cid, profile=None):
     from orchestrator import MANAGER  # 延迟导入，避免循环依赖
     co = get_company(cid)
     if not co:
-        raise ValueError("公司不存在")
+        raise ValueError("Company does not exist")
     if not co.get("authorized"):
-        raise ValueError("请先确认已获得该公司域名的书面授权")
+        raise ValueError("Please first confirm that you have written authorization for the company's domains")
     doms = get_domains(cid)
     if not doms:
-        raise ValueError("该公司还没有域名，请先添加")
+        raise ValueError("The company has no domains yet, please add one first")
     with db.conn() as c:
         running = c.execute("SELECT id FROM company_scans WHERE company_id=? AND status='running' LIMIT 1",
                             (int(cid),)).fetchone()
     if running:
-        raise ValueError("该公司已有扫描进行中，请等它结束")
+        raise ValueError("A scan is already in progress for this company, please wait for it to finish")
     prof = normalize_profile(profile or co.get("profile"))
     tids = []
     for d in doms:
@@ -281,11 +281,22 @@ def finalize_scan(scan_id):
         s = dict(row)
         tids = json.loads(s.get("task_ids") or "[]")
         cid = s["company_id"]
+        partial = False
         if tids:
             q = ",".join("?" * len(tids))
             statuses = [r["status"] for r in c.execute(f"SELECT status FROM tasks WHERE id IN ({q})", tids)]
             if any(st in ("queued", "running") for st in statuses):
                 return False
+            # 有任何任务失败/取消 → 覆盖不完整，不算“消失”
+            if any(st != "completed" for st in statuses):
+                partial = True
+            # 扫描中命中 WAF / 被限流拦截 → 很可能只是被挡了，不能据此判定资产消失
+            try:
+                ik = [r["kind"] for r in c.execute(f"SELECT DISTINCT kind FROM issues WHERE task_id IN ({q})", tids)]
+                if any(k in ("blocked", "waf", "firewall") for k in ik):
+                    partial = True
+            except Exception:
+                pass
             if not any(st == "completed" for st in statuses):
                 # 全部取消/失败：不做差异（否则会把已有资产误判为消失）
                 with db._lock, db.conn() as c2:
@@ -294,6 +305,13 @@ def finalize_scan(scan_id):
                 return False
         inv = _inventory(tids)
     now = db.now()
+    if not partial:
+        # 覆盖度骤降也视为不完整扫描（比如功能开关全关导致只扫到零星资产）
+        with db.conn() as c3:
+            _prev_n = c3.execute("SELECT COUNT(*) FROM company_assets WHERE company_id=? AND state='active'",
+                                 (int(cid),)).fetchone()[0]
+        if _prev_n >= 10 and len(inv) < _prev_n * 0.5:
+            partial = True
     with db._lock, db.conn() as c:
         prev = {  # kind,value → id
             (r["kind"], r["value"]): r["id"]
@@ -314,7 +332,7 @@ def finalize_scan(scan_id):
                           "VALUES(?,?,?,?,?,?,?)", (cid, k[0], k[1], "active", now, now, ""))
             added.append(k)
         for k, aid in prev.items():
-            if k not in inv:
+            if k not in inv and not partial:
                 c.execute("UPDATE company_assets SET state='removed', gone_at=? WHERE id=?", (now, aid))
                 removed.append(k)
         for change, k in [("added", k) for k in added] + [("removed", k) for k in removed]:
@@ -322,6 +340,8 @@ def finalize_scan(scan_id):
                       (cid, int(scan_id), change, k[0], k[1], now))
         c.execute("UPDATE company_scans SET status='done', finished_at=?, added=?, removed=? WHERE id=?",
                   (now, len(added), len(removed), int(scan_id)))
+        if partial and removed:
+            removed = []
         c.execute("UPDATE companies SET last_scan_at=?, last_scan_id=? WHERE id=?", (now, int(scan_id), cid))
     return True
 

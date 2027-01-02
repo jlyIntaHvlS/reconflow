@@ -69,7 +69,7 @@
       'settings.save': 'Save', 'settings.test': 'Test connection', 'settings.clear': 'Clear key',
       'settings.saved': 'AI settings saved', 'settings.tested': 'Connection OK: ', 'settings.clearDone': 'API key cleared',
       'settings.statusOn': 'Configured · ', 'settings.statusOff': 'Not configured — fill in provider, URL, model and key',
-      'projects.deleteConfirm': 'Delete this project and its scans?',
+      'projects.renamePrompt': 'Rename project', 'projects.deleteConfirm': 'Delete this project and its scans?',
       'co.ai.title': 'AI inspection', 'co.ai.unconfigured': 'AI not configured', 'co.ai.needConfig': 'Configure an AI provider in Settings first',
       'co.ai.enable': 'Periodic AI inspection', 'co.ai.every': 'Every {h}h', 'co.ai.confirm': 'Confirm', 'co.ai.run': 'Run now',
       'co.ai.running': 'Running AI inspection…', 'co.ai.done': 'AI inspection finished', 'co.ai.failed': 'AI inspection failed: ',
@@ -148,7 +148,7 @@
       'settings.save': '保存', 'settings.test': '测试连接', 'settings.clear': '清除 Key',
       'settings.saved': 'AI 设置已保存', 'settings.tested': '连接成功：', 'settings.clearDone': 'API Key 已清除',
       'settings.statusOn': '已配置 · ', 'settings.statusOff': '未配置 —— 请填写服务商、地址、模型和 Key',
-      'projects.deleteConfirm': '删除这个项目及其扫描记录？',
+      'projects.renamePrompt': '重命名项目', 'projects.deleteConfirm': '删除这个项目及其扫描记录？',
       'co.ai.title': 'AI 巡检', 'co.ai.unconfigured': 'AI 未配置', 'co.ai.needConfig': '请先在「设置」里配置 AI 服务',
       'co.ai.enable': '开启 AI 定时巡检', 'co.ai.every': '每 {h} 小时', 'co.ai.confirm': '确认', 'co.ai.run': '立即巡检',
       'co.ai.running': 'AI 巡检中…', 'co.ai.done': 'AI 巡检完成', 'co.ai.failed': 'AI 巡检失败：',
@@ -449,11 +449,24 @@
       const st = last ? last.status : 'idle';
       const color = st === 'completed' ? 'var(--green)' : (st === 'running' || st === 'queued') ? 'var(--accent)' : 'var(--muted)';
       return `<div class="project-item ${last && last.id === S.taskId ? 'active' : ''}" data-tid="${last ? last.id : ''}" data-pid="${p.id}">
-        <div class="pi-name"><span>${esc(p.name)}</span><span class="pi-name-right"><span class="mini-state" style="background:${color}"></span><button class="pi-del" data-del="${p.id}" title="delete">×</button></span></div>
+        <div class="pi-name"><span>${esc(p.name)}</span><span class="pi-name-right"><span class="mini-state" style="background:${color}"></span><button class="pi-rename" data-rename="${p.id}" title="rename">✎</button><button class="pi-del" data-del="${p.id}" title="delete">×</button></span></div>
         <div class="pi-domain mono">${esc(p.domain)}</div>
         <div class="pi-sub">${ts.length} ${esc(t('unit.n'))} · ${esc((p.created_at || '').slice(5, 16))}</div></div>`;
     }).join('');
     el.onclick = async e => {
+      const rn = e.target.closest('.pi-rename');
+      if (rn) {
+        e.stopPropagation();
+        const cur = (S.projects.find(p => p.id == rn.dataset.rename) || {}).name || '';
+        const nn = prompt(t('projects.renamePrompt'), cur);
+        if (nn && nn.trim() && nn.trim() !== cur) {
+          try {
+            await api(`/api/projects/${rn.dataset.rename}`, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: nn.trim()})});
+            await loadState();
+          } catch (err) { toast(String(err.message || err), true); }
+        }
+        return;
+      }
       const del = e.target.closest('.pi-del');
       if (del) {
         e.stopPropagation();

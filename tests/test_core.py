@@ -227,7 +227,7 @@ class TestServerAPI(unittest.TestCase):
         code, _, raw = self._req("/api/tasks", {"project_id": 1},
                                  headers={"Content-Type": "application/json"})
         self.assertEqual(code, 403)
-        self.assertIn("授权", json.loads(raw)["error"])
+        _err = json.loads(raw)["error"]; self.assertTrue("授权" in _err or "uthorization" in _err, _err)
 
 
 if __name__ == "__main__":

@@ -19,16 +19,16 @@ import common
 a = stage_args()
 root, cfg, work = a.target, a.cfg, a.work
 if not a.feat("paths"):
-    log("info", "[敏感路径] 已在设置中关闭，跳过")
-    action("路径探测", "内置探测", "skipped", "设置中已关闭")
+    log("info", "[Sensitive Path] Disabled in settings, skipping")
+    action("Path probing", "Built-in probing", "skipped", "Disabled in settings")
     save_data(work, "paths.json", [])
     stat("paths", 0, "paths")
     progress("paths", 100, "skipped")
     raise SystemExit(0)
 alive = load_data(work, "alive.json", [])
 ports = load_data(work, "ports.json", [])
-log("info", "[敏感路径] 启动")
-progress("paths", 5, "构造路径探测目标")
+log("info", "[Sensitive Path] Started")
+progress("paths", 5, "Building path probe targets")
 
 # 本次已解析出的授权 IP 白名单（ip_bases 与最终范围复核共用）
 allowed_ips = set()
@@ -77,7 +77,7 @@ for p in ports:
             bases.append(u)
 if not bases:
     bases = [f"https://{root}"]
-log("info", f"{len(bases)} 个探测基点 × {len(paths)} 条路径")
+log("info", f"{len(bases)} probe bases × {len(paths)} paths")
 
 results = []
 ffuf_done = False
@@ -90,12 +90,12 @@ if a.feat("py_engine"):
     _notes = []
     results = asyncio.run(async_scan.dir_fuzz(
         bases, paths, rps=min(float(cfg["rps"]), 12.0), timeout=cfg["timeout"],
-        progress=lambda f: progress("paths", 8 + 70 * f, "asyncio 路径探测中"), notes=_notes))
+        progress=lambda f: progress("paths", 8 + 70 * f, "asyncio path probing in progress"), notes=_notes))
     from common import issue as _issue
     for _n in _notes:
         _issue(_n["kind"], _n["host"], _n["detail"], _n.get("evidence", ""), _n.get("source", ""))
-    log("ok", f"Python asyncio 路径探测命中 {len(results)} 条")
-    action("路径探测", "Python asyncio", "done", f"{len(bases)} 个基点，命中 {len(results)} 条")
+    log("ok", f"Python asyncio path probing matched {len(results)} entries")
+    action("Path probing", "Python asyncio", "done", f"{len(bases)} bases, {len(results)} hits")
 # ---------------------------------------------------------------- ffuf
 if not py_done and tool("ffuf") and a.profile != "quick":
     ffuf_done = True
@@ -111,11 +111,11 @@ if not py_done and tool("ffuf") and a.profile != "quick":
                                 "length": int(r.get("length", 0)), "title": "", "body": "",
                                 "source": "ffuf"})
         except Exception as e:
-            log("warn", f"ffuf 结果解析失败：{str(e)[:80]}")
-        progress("paths", 5 + 70 * (i + 1) / max(1, len(bases)), "ffuf 目录探测")
-    log("ok", f"ffuf 命中 {len(results)} 条")
-    action("路径探测", "ffuf", "done" if results else "done",
-           f"{len(bases)} 个基点，命中 {len(results)} 条")
+            log("warn", f"ffuf result parsing failed: {str(e)[:80]}")
+        progress("paths", 5 + 70 * (i + 1) / max(1, len(bases)), "ffuf directory discovery")
+    log("ok", f"ffuf found {len(results)} hits")
+    action("Path probing", "ffuf", "done" if results else "done",
+           f"{len(bases)} bases, {len(results)} hits")
     # 补齐命中项的正文（规则匹配需要）
     def enrich(r):
         return http_fetch(r["url"], timeout=cfg["timeout"], follow=False)
@@ -143,19 +143,19 @@ if not py_done and tool("ffuf") and a.profile != "quick":
         return True
     before = len(results)
     results = [r for r in results if valid(r)]
-    action("软 404 基线过滤", "内置过滤", "done", f"过滤 {before - len(results)} 条噪声")
+    action("Soft 404 baseline filtering", "Built-in filtering", "done", f"Filtered {before - len(results)} noise entries")
     if before - len(results):
-        log("info", f"过滤 WAF 统一响应 / 软 404 噪声 {before - len(results)} 条，保留有效命中 {len(results)} 条")
+        log("info", f"Filtered {before - len(results)} WAF uniform-response / soft-404 noise entries, kept {len(results)} valid hits")
 elif not py_done:
-    log("info", "使用内置并发 HTTP 路径探测")
-    action("路径探测", "ffuf", "skipped", "工具不可用或快速档位跳过")
+    log("info", "Using built-in concurrent HTTP path probing")
+    action("Path probing", "ffuf", "skipped", "Tool unavailable or skipped in fast profile")
 
 # ---------------------------------------------------------------- 内置兜底
 # ffuf 不可用、执行失败或零命中时都回退内置并发探测，避免单个外部工具故障导致阶段空跑。
 if not results and not py_done:
     if ffuf_done:
-        log("warn", "ffuf 无有效命中，回退内置 HTTP 路径探测")
-    action("路径探测兜底", "内置 HTTP 客户端", "done", f"{len(bases)} 个基点 × {len(paths)} 条路径")
+        log("warn", "ffuf returned no valid hits; falling back to built-in HTTP path probing")
+    action("Path probing fallback", "Built-in HTTP client", "done", f"{len(bases)} bases × {len(paths)} paths")
     jobs = [(b, p) for b in bases for p in paths]
     def job(bp):
         b, p = bp
@@ -170,7 +170,7 @@ if not results and not py_done:
     for (b, p), r in res:
         done += 1
         if done % 200 == 0:
-            progress("paths", 5 + 85 * done / max(1, len(jobs)), f"已探测 {done}/{len(jobs)}")
+            progress("paths", 5 + 85 * done / max(1, len(jobs)), f"Probed {done}/{len(jobs)}")
         if isinstance(r, dict) and "_error" in r:
             continue
         if r["status"] not in (200, 204, 206, 301, 302, 401, 403):
@@ -187,7 +187,7 @@ if not results and not py_done:
 
 # ---------------------------------------------------------------- 归一化
 # 范围复核：只允许目标根域/子域，或本次已解析出的授权 IP
-action("敏感路径规则匹配", "内置规则", "done")
+action("Sensitive path rule matching", "Built-in rules", "done")
 seen, uniq = set(), []
 for r in results:
     h = urlparse(r["url"]).hostname or ""
@@ -204,5 +204,5 @@ for r in uniq:
     record("asset", {"kind": "path", "value": r["url"], "status": r["status"],
                      "title": r["title"], "source": r["source"], "ip": "", "tech": "", "server": ""}, "paths")
 stat("paths", len(uniq), "paths")
-progress("paths", 100, f"命中 {len(uniq)} 条敏感路径")
-log("ok", f"[敏感路径] 完成：{len(uniq)} 条命中（含管理入口 / 配置 / 文档 / 备份）")
+progress("paths", 100, f"Matched {len(uniq)} sensitive paths")
+log("ok", f"[Sensitive Paths] Completed: {len(uniq)} hits (including admin entries / config / docs / backups)")

@@ -17,8 +17,8 @@ import common
 a = stage_args()
 root, cfg, work = a.target, a.cfg, a.work
 if not a.feat("ports"):
-    log("info", "[端口扫描] 已在设置中关闭，跳过")
-    action("端口扫描", "内置探测", "skipped", "设置中已关闭")
+    log("info", "[Port Scan] Disabled in settings, skipping")
+    action("Port scanning", "Built-in probing", "skipped", "Disabled in settings")
     save_data(work, "ports.json", [])
     stat("ports", 0, "ports")
     progress("ports", 100, "skipped")
@@ -46,8 +46,8 @@ if len(targets) > max_hosts:
     alive_hosts = {r["host"] for r in alive}
     targets = sorted(targets, key=lambda t: (t not in alive_hosts, targets.index(t)))[:max_hosts]
 ports = ports[:1200]
-log("info", f"[端口扫描] 启动：{len(targets)} 个目标 × {len(ports)} 个端口（{cfg['label']}）")
-progress("ports", 5, "准备端口集")
+log("info", f"[Port Scan] Started: {len(targets)} targets × {len(ports)} ports ({cfg['label']})")
+progress("ports", 5, "Preparing port set")
 
 rows = []
 use_py = bool(a.feat("py_engine")) and bool(targets)
@@ -56,21 +56,21 @@ if use_py:
     import asyncio
     import async_scan
     py_rps = min(120.0, max(20.0, cfg["rps"] * 3))
-    log("info", f"[端口扫描] Python asyncio：{len(targets)} 个目标 × {len(ports)} 个端口，全局限速 {py_rps:.0f} req/s")
+    log("info", f"[Port Scan] Python asyncio: {len(targets)} targets × {len(ports)} ports, global rate limit {py_rps:.0f} req/s")
     _notes = []
     rows += asyncio.run(async_scan.scan_ports(
         targets, ports, rps=py_rps, timeout=1.6 if a.profile != "deep" else 1.2,
-        progress=lambda f: progress("ports", 10 + 70 * f, "asyncio 端口扫描中"), notes=_notes))
+        progress=lambda f: progress("ports", 10 + 70 * f, "asyncio port scanning in progress"), notes=_notes))
     from common import issue as _issue
     for _n in _notes:
         _issue(_n["kind"], _n["host"], _n["detail"], _n.get("evidence", ""), _n.get("source", ""))
     for r in rows:
         r["service"] = SERVICE_MAP.get(r["port"], "unknown")
-    log("ok", f"Python asyncio 扫描发现 {len(rows)} 个开放端口")
-    action("端口扫描", "Python asyncio", "done", f"{len(rows)} 个开放端口")
+    log("ok", f"Python asyncio scan found {len(rows)} open ports")
+    action("Port scanning", "Python asyncio", "done", f"{len(rows)} open ports")
 # ---------------------------------------------------------------- nmap
 if not use_py and tool("nmap") and targets:
-    log("info", "调用 nmap 进行 TCP 连接扫描与服务探测")
+    log("info", "Calling nmap for TCP connect scan and service detection")
     (Path(work) / "nmap_targets.txt").write_text("\n".join(targets) + "\n", encoding="utf-8")
     rc, out, err = run_tool(["nmap", "-iL", str(Path(work) / "nmap_targets.txt"), "-p", ports_spec,
                              "-sT", "-Pn", "-n", "-T4", "--open", "-oG", "-"], timeout=420)
@@ -88,11 +88,11 @@ if not use_py and tool("nmap") and targets:
                 port = int(p[0])
                 rows.append({"host": host, "port": port, "service": SERVICE_MAP.get(port, p[4] if len(p) > 4 else "unknown"),
                              "banner": "", "source": "nmap"})
-    log("ok", f"nmap 发现 {len(rows)} 个开放端口")
-    action("端口扫描", "nmap", "done", f"{len(rows)} 个开放端口")
+    log("ok", f"nmap found {len(rows)} open ports")
+    action("Port scanning", "nmap", "done", f"{len(rows)} open ports")
 # ---------------------------------------------------------------- naabu
 elif not use_py and tool("naabu") and targets:
-    log("info", "调用 naabu 端口扫描")
+    log("info", "Calling naabu for port scanning")
     (Path(work) / "naabu_targets.txt").write_text("\n".join(targets) + "\n", encoding="utf-8")
     # -Pn：跳过主机发现（ICMP 被封的主机也能扫到）；-timeout 单位毫秒
     rc, out, err = run_tool(["naabu", "-l", str(Path(work) / "naabu_targets.txt"), "-p", ports_spec,
@@ -103,11 +103,11 @@ elif not use_py and tool("naabu") and targets:
             if p.isdigit():
                 rows.append({"host": h, "port": int(p), "service": SERVICE_MAP.get(int(p), "unknown"),
                              "banner": "", "source": "naabu"})
-    log("ok", f"naabu 发现 {len(rows)} 个开放端口")
-    action("端口扫描", "naabu", "done", f"{len(rows)} 个开放端口")
+    log("ok", f"naabu found {len(rows)} open ports")
+    action("Port scanning", "naabu", "done", f"{len(rows)} open ports")
 # ---------------------------------------------------------------- 内置兜底
 if not rows and targets and not use_py:
-    log("info", "使用内置 TCP 连接扫描（含 banner 抓取）")
+    log("info", "Using built-in TCP connect scan (with banner grabbing)")
     jobs = [(h, p) for h in targets for p in ports]
     workers = min(220, cfg["workers"] * 7)
     limiter = common.RateLimiter(min(cfg["rps"] * 8, 300))
@@ -118,16 +118,16 @@ if not rows and targets and not use_py:
     for (h, p), r in results:
         done += 1
         if done % 2000 == 0:
-            progress("ports", 5 + 90 * done / max(1, len(jobs)), f"已探测 {done}/{len(jobs)}")
+            progress("ports", 5 + 90 * done / max(1, len(jobs)), f"Probed {done}/{len(jobs)}")
         if isinstance(r, dict) and "_error" not in r and r:
             rows.append({"host": h, "port": p, "service": SERVICE_MAP.get(p, "unknown"),
                          "banner": r.get("banner", ""), "source": "tcp-connect"})
-    log("ok", f"内置扫描发现 {len(rows)} 个开放端口")
+    log("ok", f"Built-in scan found {len(rows)} open ports")
     if not tool("nmap"):
-        action("端口扫描", "nmap", "skipped", "工具不可用")
+        action("Port scanning", "nmap", "skipped", "Tool unavailable")
     if not tool("naabu"):
-        action("端口扫描", "naabu", "skipped", "工具不可用")
-    action("TCP 连接探测", "内置探测", "done", f"{len(rows)} 个开放端口")
+        action("Port scanning", "naabu", "skipped", "Tool unavailable")
+    action("TCP connection probing", "Built-in probing", "done", f"{len(rows)} open ports")
 
 # ---------------------------------------------------------------- 归一化
 seen, uniq = set(), []
@@ -139,11 +139,11 @@ for r in rows:
             r["service"] = SERVICE_MAP.get(r["port"], "unknown")
         uniq.append(r)
 uniq.sort(key=lambda x: (x["host"], x["port"]))
-action("服务与 banner 识别", "内置规则", "done", f"{len(uniq)} 个端口")
+action("Service and banner identification", "Built-in rules", "done", f"{len(uniq)} ports")
 save_data(work, "ports.json", uniq)
 for r in uniq:
     record("port", r, "ports")
 stat("ports", len(uniq), "ports")
 stat("port_hosts", len({r["host"] for r in uniq}), "ports")
-progress("ports", 100, f"{len(uniq)} 个开放端口")
-log("ok", f"[端口扫描] 完成：{len(uniq)} 个开放端口，{len({r['host'] for r in uniq})} 台主机")
+progress("ports", 100, f"{len(uniq)} open ports")
+log("ok", f"[Port Scan] Completed: {len(uniq)} open ports, {len({r['host'] for r in uniq})} hosts")

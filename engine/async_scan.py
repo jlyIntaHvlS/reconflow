@@ -43,14 +43,14 @@ class AsyncRateLimiter:
             await asyncio.sleep(delay)
 
     def slow_down(self, factor: float = 0.5, min_rps: float | None = None):
-        """命中 429 / WAF 拦截时调用：速率减半（下限取基准速率的 30%，至少 1 rps），并短暂冷却。"""
+        """Called when 429 / WAF blocking is hit: halve the rate (floor at 30% of base rate, at least 1 rps) and briefly cool down."""
         floor = min_rps if min_rps is not None else max(1.0, self._base_rps * 0.3)
         self.rps = max(floor, self.rps * factor)
         self.interval = 1.0 / self.rps
         self._next = max(self._next, asyncio.get_event_loop().time() + min(4.0, 1.0 / self.rps))
 
     def speed_up(self, factor: float = 1.2, max_rps: float | None = None):
-        """连续正常响应后温和恢复速率（上限回到基准速率）。"""
+        """Gently restore the rate after consecutive normal responses (cap returns to base rate)."""
         cap = max_rps if max_rps is not None else self._base_rps
         self.rps = min(cap, self.rps * factor)
         self.interval = 1.0 / self.rps
@@ -123,9 +123,9 @@ async def scan_ports(targets, ports, rps: float = 60.0, timeout: float = 1.5,
             attempts = st["open"] + st["timeout"] + st["refused"] + st["error"]
             if attempts >= 3 and st["open"] == 0 and st["timeout"] >= attempts * 0.6:
                 notes.append({"kind": "firewall", "host": h,
-                              "detail": "所有扫描端口均超时（无 RST），疑似防火墙/ACL 丢包过滤",
-                              "evidence": f"超时 {st['timeout']} / 尝试 {attempts}，open {st['open']}",
-                              "source": "python-asyncio 端口扫描"})
+                              "detail": "All scanned ports timed out (no RST); suspected firewall/ACL packet filtering",
+                              "evidence": f"Timeout {st['timeout']} / {attempts} attempts, open {st['open']}",
+                              "source": "python-asyncio port scan"})
     return rows
 
 
@@ -294,18 +294,18 @@ async def dir_fuzz(bases, paths, rps: float = 8.0, timeout: float = 5.0, workers
                 host = _up(b).hostname or b
                 wname = stt["waf"]
                 notes.append({"kind": "blocked", "host": host,
-                              "detail": ("路径探测被限流/拦截：" + (f"429×{stt['429']} " if stt["429"] else "")
-                                         + (f"拦截页×{stt['block']}" if stt["block"] else "")
+                              "detail": ("Path probing rate-limited/blocked:" + (f"429×{stt['429']} " if stt["429"] else "")
+                                         + (f"Block page ×{stt['block']}" if stt["block"] else "")
                                          + (f"（{wname}）" if wname else "")),
-                              "evidence": b, "source": "python-asyncio 路径探测"})
+                              "evidence": b, "source": "python-asyncio path probing"})
                 if wname:
-                    notes.append({"kind": "waf", "host": host, "detail": f"检测到 WAF / 防护设备：{wname}",
-                                  "evidence": b, "source": "WAF 指纹库"})
+                    notes.append({"kind": "waf", "host": host, "detail": f"Detected WAF/protection device: {wname}",
+                                  "evidence": b, "source": "WAF fingerprint library"})
     return hits
 
 
 # ------------------------------------------------------------------ default credentials (opt-in)
-LOCK_WORDS = ("incorrect", "invalid", "failed", "denied", "wrong", "错误", "失败", "不正确", "锁定")
+LOCK_WORDS = ("incorrect", "invalid", "failed", "denied", "wrong", "Error", "Failed", "Incorrect", "Locked")
 
 
 async def default_cred_probe(bases, login_paths=("admin/login", "login", "admin"), rps: float = 1.0,

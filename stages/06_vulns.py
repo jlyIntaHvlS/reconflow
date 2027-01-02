@@ -21,14 +21,14 @@ root, cfg, work = a.target, a.cfg, a.work
 if not a.feat("nuclei"):
     cfg["nuclei"] = False
 if not a.feat("vulns"):
-    log("info", "[漏洞检测] 已在设置中关闭，跳过")
-    action("漏洞规则引擎", "内置规则", "skipped", "设置中已关闭")
+    log("info", "[Vulnerability Detection] Disabled in settings, skipping")
+    action("Vulnerability rule engine", "Built-in rules", "skipped", "Disabled in settings")
     save_data(work, "vulns.json", [])
     stat("vulns", 0, "vulns")
     progress("vulns", 100, "skipped")
     raise SystemExit(0)
-log("info", "[漏洞检测] 启动内置规则引擎")
-progress("vulns", 5, "装载检测上下文")
+log("info", "[Vulnerability Detection] Starting built-in rule engine")
+progress("vulns", 5, "Loading detection context")
 
 alive = load_data(work, "alive.json", [])
 paths = load_data(work, "paths.json", [])
@@ -51,7 +51,7 @@ if not ctx["alive"]:
         ctx["alive"] = [{"url": r["url"], "status": r["status"], "headers": r["headers"],
                          "body": r["body"], "title": r["title"], "server": r["server"],
                          "tech": detect(r), "methods_allow": ""}]
-        log("warn", "上游存活结果为空，已对根域补充基础检测")
+        log("warn", "Upstream liveness results are empty; added basic checks for root domain")
 # 若存活列表为空，再用端口扫描得到的非标准 Web 端口补全 alive（例如 http://host:8080）
 if not ctx["alive"]:
     from common import http_fetch as _hf
@@ -70,11 +70,11 @@ if not ctx["alive"]:
                                      "body": _r["body"], "title": _r["title"], "server": _r["server"],
                                      "tech": _detect(_r), "methods_allow": ""})
     if ctx["alive"]:
-        log("ok", f"用端口扫描结果补全存活 Web 记录 {len(ctx['alive'])} 条")
+        log("ok", f"Enriched {len(ctx['alive'])} live web records using port scan results")
 vulns = evaluate(ctx)
-log("ok", f"内置规则引擎产出 {len(vulns)} 条风险项")
-action("漏洞规则引擎", "内置规则", "done", f"{len(vulns)} 条风险项")
-progress("vulns", 50, "特征规则匹配完成")
+log("ok", f"Built-in rule engine produced {len(vulns)} risk findings")
+action("Vulnerability rule engine", "Built-in rules", "done", f"{len(vulns)} risk items")
+progress("vulns", 50, "Signature rule matching complete")
 
 # ---------------------------------------------------------------- Python 扩展检查（CORS / 开放重定向 / 可选默认口令）
 try:
@@ -89,15 +89,15 @@ try:
         ex += extra_checks.check_default_creds([u.rstrip("/") for u in _urls[:4]], timeout=cfg["timeout"])
     if ex:
         vulns += ex
-    log("ok", f"Python 扩展检查（CORS/开放重定向/Cookie 属性" + ("/默认口令" if a.feat("creds") else "") + f"）发现 {len(ex)} 条")
-    action("扩展 Web 检查", "Python 内置检查", "done", f"{len(ex)} 条")
+    log("ok", f"Python extension check (CORS/open redirect/cookie attributes)" + ("/default credentials" if a.feat("creds") else "") + f") found {len(ex)} items")
+    action("Extended web checks", "Python built-in check", "done", f"{len(ex)} entries")
 except Exception as e:
-    log("warn", f"扩展检查异常：{str(e)[:100]}")
+    log("warn", f"Extension check error: {str(e)[:100]}")
 
 # ---------------------------------------------------------------- nuclei 模板增强
 nuclei_hits = 0
 if cfg["nuclei"] and tool("nuclei") and ctx["alive"]:
-    log("info", "调用 nuclei 模板库（限定 critical/high/medium，排除危险标签）")
+    log("info", "Calling nuclei template library (limited to critical/high/medium, excluding dangerous tags)")
     urls = sorted({r["url"] for r in ctx["alive"]})[:60]
     (Path(work) / "nuclei_targets.txt").write_text("\n".join(urls) + "\n", encoding="utf-8")
     out_file = str(Path(work) / "nuclei.jsonl")
@@ -119,29 +119,29 @@ if cfg["nuclei"] and tool("nuclei") and ctx["alive"]:
                 cve = ",".join(cve)
             vulns.append({
                 "rule": "NUCLEI-" + str(j.get("template-id", j.get("templateID", "unknown"))),
-                "title": f"{info.get('name', '模板命中')}" + (f" ({cve})" if cve else ""),
+                "title": f"{info.get('name', 'template match')}" + (f" ({cve})" if cve else ""),
                 "severity": sev_map.get(sev, "中危"), "category": "已知高危漏洞",
                 "asset": re.sub(r"^https?://", "", j.get("host", "")).split("/")[0],
                 "url": j.get("matched-at", j.get("host", "")),
-                "description": info.get("description", "") or "nuclei 模板命中，详见模板说明与响应证据。",
-                "evidence": f"模板: {j.get('template-id','')} | matched-at: {j.get('matched-at','')} | {str(j.get('matcher-name',''))}",
-                "remediation": (cls.get("cwe-id", "") and "参考 CWE 修复建议；") + "按官方公告升级组件或修正配置，并复测验证。",
+                "description": info.get("description", "") or "nuclei template hit; see template description and response evidence for details.",
+                "evidence": f"Template: {j.get('template-id','')} | matched-at: {j.get('matched-at','')} | {str(j.get('matcher-name',''))}",
+                "remediation": (cls.get("cwe-id", "") and "Refer to CWE remediation recommendations;") + "Upgrade components or correct configurations according to official advisories, then retest and verify.",
                 "remediation_en": (("See the CWE guidance; " if cls.get("cwe-id", "") else "") +
                                    "upgrade the component or fix the configuration per the vendor advisory, then re-test."),
                 "confidence": "确认", "cwe": ",".join(cls.get("cwe-id", []) or []) if isinstance(cls.get("cwe-id"), list) else str(cls.get("cwe-id", "")),
-                "owasp": "A06 自带缺陷和过时的组件", "cve": cve,
+                "owasp": "A06 Inherent Defects and Outdated Components", "cve": cve,
                 "cvss": float(cls.get("cvss-score") or 0) or {"严重": 9.5, "高危": 7.8, "中危": 5.5}.get(sev_map.get(sev, ""), 0),
-                "source": "nuclei 模板",
+                "source": "nuclei templates",
             })
             nuclei_hits += 1
     except Exception as e:
-        log("warn", f"nuclei 结果解析失败：{str(e)[:100]}")
-    log("ok", f"nuclei 命中 {nuclei_hits} 条")
-    action("模板化漏洞检测", "nuclei", "done", f"命中 {nuclei_hits} 条")
+        log("warn", f"nuclei result parsing failed: {str(e)[:100]}")
+    log("ok", f"nuclei matched {nuclei_hits} items")
+    action("Template-based vulnerability detection", "nuclei", "done", f"Matched {nuclei_hits} hits")
 elif cfg["nuclei"]:
-    log("info", "nuclei 未安装，使用内置规则引擎完成全量检测")
-    action("模板化漏洞检测", "nuclei", "skipped", "工具未安装")
-progress("vulns", 80, "风险分级与去重")
+    log("info", "nuclei is not installed; full detection completed using the built-in rule engine")
+    action("Template-based vulnerability detection", "nuclei", "skipped", "Tool not installed")
+progress("vulns", 80, "Risk rating and deduplication")
 
 # ---------------------------------------------------------------- 归一化
 seen, uniq = set(), []
@@ -164,9 +164,9 @@ summary = {
                "alive": len(alive), "ports": len(ports), "paths": len(paths)},
     "nuclei_hits": nuclei_hits,
     "priority": {
-        "P0-立即整改": sev_count.get("严重", 0) + sev_count.get("高危", 0),
-        "P1-限期整改": sev_count.get("中危", 0),
-        "P2-持续加固": sev_count.get("低危", 0) + sev_count.get("信息", 0),
+        "P0 - Immediate remediation": sev_count.get("严重", 0) + sev_count.get("高危", 0),
+        "P1 - Remediate within deadline": sev_count.get("中危", 0),
+        "P2 - Continuous hardening": sev_count.get("低危", 0) + sev_count.get("信息", 0),
     },
 }
 save_data(work, "vulns.json", uniq)
@@ -176,6 +176,6 @@ for v in uniq:
 for k, n in sev_count.items():
     stat("sev_" + k, n, "vulns")
 stat("vulns", len(uniq), "vulns")
-progress("vulns", 100, f"确认 {len(uniq)} 条风险项")
+progress("vulns", 100, f"Confirm {len(uniq)} risk items")
 log("ok", f"[漏洞检测] 完成：严重 {sev_count.get('严重',0)} / 高危 {sev_count.get('高危',0)} / "
           f"中危 {sev_count.get('中危',0)} / 低危 {sev_count.get('低危',0)} / 信息 {sev_count.get('信息',0)}")

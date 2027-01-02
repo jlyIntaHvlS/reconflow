@@ -39,16 +39,16 @@ def check_cors(urls, timeout=6, rps=6):
         cred = h.get("access-control-allow-credentials", "").strip().lower() == "true"
         if acao == "https://evil.example" or (acao == "*" and cred):
             out.append({
-                "rule": "RF-CORS-01", "title": "CORS 配置允许任意来源" + ("且带凭据" if cred else ""),
-                "severity": "中危", "category": "Web 配置缺陷",
+                "rule": "RF-CORS-01", "title": "CORS configuration allows any origin" + ("and with credentials" if cred else ""),
+                "severity": "中危", "category": "Web configuration flaw",
                 "asset": urllib.parse.urlparse(u).hostname or u, "url": u,
-                "description": "响应把请求的任意 Origin 原样写回 Access-Control-Allow-Origin"
-                               + ("，同时允许携带凭据，任意站点可读取登录态响应。" if cred else "，可被第三方站点跨域读取。"),
+                "description": "The response echoes any request Origin verbatim into Access-Control-Allow-Origin"
+                               + (", while allowing credentials, so any site can read authenticated responses." if cred else ", can be read cross-origin by third-party sites."),
                 "evidence": f"Origin: https://evil.example -> ACAO={acao}; ACAC={h.get('access-control-allow-credentials','')}",
-                "remediation": "使用严格的源白名单，禁止 * 与任意反射；允许凭据时不得使用通配符。",
+                "remediation": "Use a strict origin whitelist; disallow * and arbitrary reflection; never use wildcards when credentials are allowed.",
                 "remediation_en": "Use a strict origin allowlist; never allow * or reflect arbitrary origins, and never combine wildcards with credentials.",
-                "confidence": "确认", "cwe": "CWE-942", "owasp": "A05 安全配置错误",
-                "cve": "", "cvss": 5.3, "source": "Python 内置检查",
+                "confidence": "确认", "cwe": "CWE-942", "owasp": "A05 Security Misconfiguration",
+                "cve": "", "cvss": 5.3, "source": "Python built-in check",
             })
     return out
 
@@ -74,15 +74,15 @@ def check_open_redirect(urls, timeout=6, rps=4):
         loc = h.get("location", "")
         if int(r.get("status", 0) or 0) in (301, 302, 303, 307, 308) and "evil.example" in loc:
             out.append({
-                "rule": "RF-OR-01", "title": "开放重定向（Open Redirect）", "severity": "低危",
-                "category": "Web 配置缺陷",
+                "rule": "RF-OR-01", "title": "Open Redirect", "severity": "低危",
+                "category": "Web configuration flaw",
                 "asset": urllib.parse.urlparse(u).hostname or u, "url": u,
-                "description": "next/redirect/url 参数可把用户跳转到任意外部站点，常被钓鱼与 OAuth 跳板利用。",
+                "description": "next/redirect/url parameters can redirect users to any external site, often abused for phishing and OAuth redirects.",
                 "evidence": f"GET next/redirect/url=https://evil.example -> {r.get('status')} Location: {loc}",
-                "remediation": "跳转目标只允许站内相对路径或严格白名单域名。",
+                "remediation": "Redirect targets should only allow in-site relative paths or a strict whitelist of domains.",
                 "remediation_en": "Only allow relative paths or a strict allowlist of hosts as redirect targets.",
-                "confidence": "确认", "cwe": "CWE-601", "owasp": "A01 失效的访问控制",
-                "cve": "", "cvss": 4.3, "source": "Python 内置检查",
+                "confidence": "确认", "cwe": "CWE-601", "owasp": "A01 Broken Access Control",
+                "cve": "", "cvss": 4.3, "source": "Python built-in check",
             })
     return out
 
@@ -101,15 +101,15 @@ def check_default_creds(bases, timeout=6):
     out = []
     for h in hits:
         out.append({
-            "rule": "RF-CRED-01", "title": f"后台存在默认口令（{h.get('username')} / {h.get('password')}）",
-            "severity": "严重", "category": "弱口令",
+            "rule": "RF-CRED-01", "title": f"Default credentials exist in the admin panel ({h.get('username')} / {h.get('password')})",
+            "severity": "严重", "category": "Weak password",
             "asset": urllib.parse.urlparse(h["url"]).hostname or h["url"], "url": h["url"],
-            "description": "常见后台入口可使用默认弱口令直接登录，攻击者可直接接管管理功能。",
+            "description": "Common admin entry points allow direct login with default weak passwords, letting attackers take over management functions.",
             "evidence": f"POST {h['url']} username={h.get('username')} password={h.get('password')} -> {h.get('note','')}",
-            "remediation": "立即修改默认口令并启用强口令与失败锁定/MFA，限制后台来源 IP。",
+            "remediation": "Immediately change default passwords and enable strong passwords with lockout/MFA; restrict admin source IPs.",
             "remediation_en": "Change the default password now; enforce strong passwords, lockout/MFA and restrict admin sources.",
-            "confidence": "确认", "cwe": "CWE-1392", "owasp": "A07 身份识别和认证失败",
-            "cve": "", "cvss": 9.0, "source": "Python 内置检查（默认口令探测，限速 1req/s）",
+            "confidence": "确认", "cwe": "CWE-1392", "owasp": "A07 Identification and Authentication Failures",
+            "cve": "", "cvss": 9.0, "source": "Python built-in check (default password probing, rate-limited to 1req/s)",
         })
     return out
 
@@ -149,13 +149,13 @@ def check_cookie_flags(urls, timeout=6, rps=6):
         seen_hosts.add(host)
         cname = raw.split("=", 1)[0].strip()[:40]
         out.append({
-            "rule": "RF-COOKIE-01", "title": f"Cookie 缺少安全属性：{', '.join(missing)}", "severity": "低危",
-            "category": "Cookie 安全配置", "asset": host, "url": u,
-            "description": f"响应下发的 Cookie（{cname}）缺少 {', '.join(missing)} 属性，可能被脚本读取、明文传输或跨站发送。",
+            "rule": "RF-COOKIE-01", "title": f"Cookie missing security attributes: {', '.join(missing)}", "severity": "低危",
+            "category": "Cookie security configuration", "asset": host, "url": u,
+            "description": f"Response cookie ({cname}) is missing {', '.join(missing)} attribute(s); it may be readable by scripts, sent in plaintext, or sent cross-site.",
             "evidence": f"Set-Cookie: {cname}=*** (missing {', '.join(missing)})",
-            "remediation": "为会话 Cookie 加上 HttpOnly、Secure 与 SameSite=Lax/Strict，并避免在 Cookie 中存放敏感信息。",
+            "remediation": "Set HttpOnly, Secure, and SameSite=Lax/Strict on session cookies, and avoid storing sensitive information in cookies.",
             "remediation_en": "Set HttpOnly, Secure and SameSite=Lax/Strict on session cookies; do not store sensitive data in cookies.",
-            "confidence": "确认", "cwe": "CWE-614", "owasp": "A05 安全配置错误",
-            "cve": "", "cvss": 3.1, "source": "Python 扩展检查（ZAP 被动规则思路）",
+            "confidence": "确认", "cwe": "CWE-614", "owasp": "A05 Security Misconfiguration",
+            "cve": "", "cvss": 3.1, "source": "Python extended check (ZAP passive-rule approach)",
         })
     return out

@@ -18,10 +18,10 @@ import common
 
 a = stage_args()
 root, cfg, work = a.target, a.cfg, a.work
-subs = load_data(work, "subs.json", [{"domain": root, "source": "根域"}])
+subs = load_data(work, "subs.json", [{"domain": root, "source": "Root domain"}])
 wildcard = load_data(work, "wildcard.json", {"wildcard": False}).get("wildcard", False)
-log("info", f"[DNS 解析] 启动，待解析 {len(subs)} 个域名")
-progress("dns", 5, "解析 A / CNAME 记录")
+log("info", f"[DNS resolution] Started, {len(subs)} domains to resolve")
+progress("dns", 5, "Resolve A / CNAME records")
 
 # ---------------------------------------------------------------- NS / MX / TXT / AXFR
 ns = [x.rstrip(".") for x in (dig(root, "NS") or [])]
@@ -34,9 +34,9 @@ if tool("dig") and ns:
         if rc == 0 and out.strip() and root in out and "XFR size" not in out:
             axfr = n.rstrip(".")
             break
-log("info", f"NS: {len(ns)} | MX: {len(mx)} | TXT: {len(txt)} | AXFR: {'可用(' + axfr + ')' if axfr else '已限制'}")
-action("NS/MX/TXT 解析", "dig", "done", f"NS {len(ns)} / MX {len(mx)} / TXT {len(txt)}")
-action("域传送检测", "dig", "done", f"AXFR {'可用：' + axfr if axfr else '已限制'}")
+log("info", f"NS: {len(ns)} | MX: {len(mx)} | TXT: {len(txt)} | AXFR: {'available(' + axfr + ')' if axfr else 'restricted'}")
+action("NS/MX/TXT resolution", "dig", "done", f"NS {len(ns)} / MX {len(mx)} / TXT {len(txt)}")
+action("Zone transfer detection", "dig", "done", f"AXFR {'available: ' + axfr if axfr else 'restricted'}")
 if ns:
     stat("ns", len(ns), "dns")
 
@@ -60,11 +60,11 @@ for it, r in results:
         rows.append(r)
     else:
         rows.append({"host": it["domain"], "ips": [], "cname": "", "source": it.get("source", "")})
-progress("dns", 65, "C 段聚合与 CDN 识别")
+progress("dns", 65, "C-class aggregation and CDN identification")
 
 # 根域兜底：任何情况下根域都应进入资产库并参与后续端口/存活探测
 if root not in [r["host"] for r in rows]:
-    rows.append({"host": root, "ips": resolve_v4(root, timeout=2), "cname": "", "source": "根域兜底"})
+    rows.append({"host": root, "ips": resolve_v4(root, timeout=2), "cname": "", "source": "Root domain fallback"})
 
 # ---------------------------------------------------------------- C 段 / CDN
 csegments = Counter()
@@ -87,9 +87,9 @@ for r in rows:
                      "source": r["source"], "status": 0, "title": "", "tech": "", "server": ""}, "dns")
 
 ips = sorted({ip for r in rows for ip in r["ips"] if common.is_public_ip(ip)})
-action("A/CNAME 解析", "内置解析器", "done", f"解析 {len(rows)} 个域名")
-action("C 段聚合", "内置聚合", "done", f"{len(csegments)} 个 C 段")
-action("CDN 识别", "内置规则", "done", f"{cdn_count} 个 CDN 资产")
+action("A/CNAME resolution", "Built-in resolver", "done", f"Resolved {len(rows)} domains")
+action("C-segment aggregation", "Built-in aggregation", "done", f"{len(csegments)} C-segments")
+action("CDN identification", "Built-in rules", "done", f"{cdn_count} CDN assets")
 save_data(work, "hosts.json", rows)
 (Path(work) / "ips.txt").write_text("\n".join(ips) + "\n", encoding="utf-8")
 save_data(work, "dns_meta.json", {"ns": ns, "mx": mx, "txt": txt, "axfr": axfr,
@@ -100,5 +100,5 @@ stat("ips", len(ips), "dns")
 stat("csegments", len(csegments), "dns")
 emit({"type": "meta", "stage": "dns", "axfr": axfr, "wildcard": wildcard,
       "csegments": dict(csegments), "cdn_count": cdn_count, "ns": ns, "mx": mx, "txt": txt})
-progress("dns", 100, f"解析 {len(rows)} 域 / {len(ips)} IP / {len(csegments)} C 段")
-log("ok", f"[DNS 解析] 完成：{sum(1 for r in rows if r['ips'])} 个可解析域名，{len(ips)} 个独立 IP，{cdn_count} 个 CDN 资产")
+progress("dns", 100, f"Resolved {len(rows)} domains / {len(ips)} IPs / {len(csegments)} C segments")
+log("ok", f"[DNS resolution] Done: {sum(1 for r in rows if r['ips'])} resolvable domains, {len(ips)} unique IPs, {cdn_count} CDN assets")

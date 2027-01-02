@@ -21,8 +21,8 @@ a = stage_args()
 root, cfg, work = a.target, a.cfg, a.work
 subs = load_data(work, "subs.json", [{"domain": root}])
 hosts = load_data(work, "hosts.json", [])
-log("info", f"[存活探测] 启动，{len(subs)} 个候选域名")
-progress("alive", 5, "构造探测目标")
+log("info", f"[Liveness Check] Started: {len(subs)} candidate domains")
+progress("alive", 5, "Build probe targets")
 
 # 只探测有解析记录或根域的域名，控制发包量
 resolvable = {h["host"] for h in hosts if h.get("ips")}
@@ -36,12 +36,12 @@ for d in candidates:
     urls.append(f"https://{d}")
     urls.append(f"http://{d}")
 (Path(work) / "probe_urls.txt").write_text("\n".join(urls) + "\n", encoding="utf-8")
-log("info", f"构造 {len(urls)} 个探测 URL（https/http 双协议）")
+log("info", f"Constructed {len(urls)} probe URLs (HTTPS/HTTP dual protocol)")
 
 # ---------------------------------------------------------------- httpx 快速筛选
 httpx_hits = {}
 if tool("httpx") and not a.feat("py_engine"):
-    log("info", "调用 httpx 批量存活探测")
+    log("info", "Call httpx for bulk liveness probing")
     out_file = str(Path(work) / "httpx.jsonl")
     cmd = ["httpx", "-l", str(Path(work) / "probe_urls.txt"), "-silent", "-json",
            "-status-code", "-title", "-tech-detect", "-timeout", str(cfg["timeout"]),
@@ -56,13 +56,13 @@ if tool("httpx") and not a.feat("py_engine"):
             if u:
                 httpx_hits[u] = j
     except Exception as e:
-        log("warn", f"httpx 结果解析异常：{str(e)[:100]}")
-    log("ok", f"httpx 报存活 {len(httpx_hits)} 个")
-    action("HTTP 存活探测", "httpx", "done", f"存活 {len(httpx_hits)} 个")
+        log("warn", f"httpx result parsing error: {str(e)[:100]}")
+    log("ok", f"httpx reported {len(httpx_hits)} live")
+    action("HTTP liveness probing", "httpx", "done", f"{len(httpx_hits)} alive")
 else:
-    log("warn", "httpx 不可用，使用内置 HTTP 探测")
-    action("HTTP 存活探测", "httpx", "skipped", "工具不可用")
-progress("alive", 45, "补齐响应头与正文")
+    log("warn", "httpx unavailable; using built-in HTTP probe")
+    action("HTTP liveness probing", "httpx", "skipped", "Tool unavailable")
+progress("alive", 45, "Fill in response headers and body")
 
 # ---------------------------------------------------------------- 详细抓取
 # httpx 结果作为「存活主机清单」，再对每台主机做 https/http 双协议细抓：
@@ -74,7 +74,7 @@ if httpx_hits:
         if h and h not in live_hosts:
             live_hosts.append(h)
     targets = [f"{sch}://{h}" for h in live_hosts[:cap] for sch in ("https", "http")]
-    log("info", f"httpx 确认 {len(live_hosts)} 台存活主机，双协议补齐 {len(targets)} 个响应")
+    log("info", f"httpx confirmed {len(live_hosts)} live hosts, dual-protocol completed {len(targets)} responses")
 else:
     targets = urls
 limiter = common.RateLimiter(cfg["rps"])
@@ -88,7 +88,7 @@ results = parallel(job, targets, workers=cfg["workers"], limiter=limiter)
 seen_host, alive = set(), []
 
 def push(r, u=""):
-    """把一次响应归一化为存活资产并写入事件流。"""
+    """Normalize a single response into a live asset and write it to the event stream."""
     if isinstance(r, dict) and "_error" in r:
         return False
     if not r.get("ok") or not r.get("status"):
@@ -114,18 +114,18 @@ def push(r, u=""):
     })
     record("asset", {"kind": "url", "value": r["url"], "ip": r["ip"], "status": r["status"],
                      "title": r["title"], "tech": ", ".join(t["name"] for t in tech),
-                     "server": r["server"], "source": "存活探测", "cdn": ""}, "alive")
+                     "server": r["server"], "source": "Liveness probe", "cdn": ""}, "alive")
     return True
 
 for u, r in results:
     push(r, u)
 
 if not alive:
-    log("warn", "批量探测无结果，对根域执行兜底探测")
+    log("warn", "Batch probe returned no results; running fallback probe on root domain")
     for u in (f"https://{root}", f"http://{root}"):
         push(http_fetch(u, timeout=cfg["timeout"]), u)
-action("存活探测兜底", "内置 HTTP 客户端", "done", f"{len(targets)} 个 URL")
-action("Web 指纹识别", "内置指纹库", "done", f"{sum(len(r['tech']) for r in alive)} 条指纹")
+action("Liveness probing fallback", "Built-in HTTP client", "done", f"{len(targets)} URLs")
+action("Web fingerprinting", "Built-in fingerprint library", "done", f"{sum(len(r['tech']) for r in alive)} fingerprints")
 
 # ---------------------------------------------------------------- HTTP 方法 / TLS
 if cfg["methods"] and alive:
@@ -140,7 +140,7 @@ if cfg["methods"] and alive:
 # Shodan 兼容 fmhash：同一套系统 / SaaS 常复用相同图标，可按 hash 归并资产。
 fav_targets = alive[:30]
 if fav_targets:
-    log("info", f"计算 {len(fav_targets)} 个站点的 favicon hash")
+    log("info", f"Compute favicon hash for {len(fav_targets)} sites")
     def fav_job(r):
         return http_bytes(r["url"].rstrip("/") + "/favicon.ico", timeout=4)
     for r, fav in parallel(fav_job, fav_targets, workers=10, limiter=common.RateLimiter(15)):
@@ -156,9 +156,9 @@ if fav_targets:
             continue
         r["favicon_hash"] = h
         r["tech"].append({"name": f"favicon:{h}", "version": "", "category": "Favicon"})
-    action("favicon 指纹", "内置哈希", "done", f"{sum(1 for r in alive if r.get('favicon_hash'))} 个站点")
+    action("Favicon fingerprinting", "Built-in hashing", "done", f"{sum(1 for r in alive if r.get('favicon_hash'))} sites")
 else:
-    action("favicon 指纹", "内置哈希", "skipped", "无存活站点")
+    action("Favicon fingerprinting", "Built-in hashing", "skipped", "No live sites")
 
 tls_rows = []
 if cfg["tls"]:
@@ -170,9 +170,9 @@ if cfg["tls"]:
         if isinstance(t, dict) and "_error" not in t:
             tls_rows.append(t)
 if cfg["tls"]:
-    action("TLS 证书核查", "内置 TLS 检测", "done", f"{len(tls_rows)} 项")
+    action("TLS certificate verification", "Built-in TLS detection", "done", f"{len(tls_rows)} items")
 else:
-    action("TLS 证书核查", "内置 TLS 检测", "skipped", "档位未启用")
+    action("TLS certificate verification", "Built-in TLS detection", "skipped", "Profile not enabled")
 save_data(work, "tls.json", tls_rows)
 
 # 证书 SAN 子域扩展（tlsx 思路）：SAN 里出现范围内的新主机 → 并入 hosts.json 并记为资产
@@ -184,19 +184,19 @@ try:
             if san and san not in _known and common.in_scope(san, root):
                 _known.add(san)
                 _san_new.append({"host": san, "ips": common.resolve_v4(san, timeout=1.5), "cname": "",
-                                 "source": "TLS 证书 SAN", "cdn": "", "cclass": ""})
+                                 "source": "TLS certificate SAN", "cdn": "", "cclass": ""})
     if _san_new:
         hosts.extend(_san_new)
         save_data(work, "hosts.json", hosts)
         for hrow in _san_new:
-            record("asset", {"kind": "subdomain", "value": hrow["host"], "source": "TLS 证书 SAN"})
-        log("ok", f"证书 SAN 发现 {len(_san_new)} 个新子域：{', '.join(h['host'] for h in _san_new[:5])}")
-        action("证书 SAN 子域扩展", "内置 TLS 检测", "done", f"{len(_san_new)} 个新主机")
+            record("asset", {"kind": "subdomain", "value": hrow["host"], "source": "TLS certificate SAN"})
+        log("ok", f"Certificate SAN discovered {len(_san_new)} new subdomains: {', '.join(h['host'] for h in _san_new[:5])}")
+        action("Certificate SAN subdomain expansion", "Built-in TLS detection", "done", f"{len(_san_new)} new hosts")
     else:
-        action("证书 SAN 子域扩展", "内置 TLS 检测", "done", "无新主机")
+        action("Certificate SAN subdomain expansion", "Built-in TLS detection", "done", "No new hosts")
     stat("san_subdomains", len(_san_new), "alive")
 except Exception as e:
-    log("warn", f"证书 SAN 扩展异常：{str(e)[:100]}")
+    log("warn", f"Certificate SAN extension error: {str(e)[:100]}")
 
 # WAF / 防火墙指纹 → 记为「扫描遇到的问题」（单次扫描与公司资产页都会展示）
 try:
@@ -207,17 +207,17 @@ try:
         _w = _waf.detect(_r.get("headers") or {}, _r.get("body") or "", int(_r.get("status") or 0))
         if _w and _r.get("host") not in _seen:
             _seen.add(_r.get("host"))
-            _issue("waf", _r.get("host", ""), f"检测到 WAF / 防护设备：{_w}",
-                   f"HTTP {_r.get('status')} {_r.get('url', '')}", "WAF 指纹库")
+            _issue("waf", _r.get("host", ""), f"Detected WAF/protection device: {_w}",
+                   f"HTTP {_r.get('status')} {_r.get('url', '')}", "WAF fingerprint library")
     if _seen:
-        action("WAF 指纹识别", "内置 WAF 指纹库", "done", f"{len(_seen)} 个主机命中 WAF/防护设备")
+        action("WAF fingerprinting", "Built-in WAF fingerprint database", "done", f"{len(_seen)} hosts matched WAF/protection devices")
     else:
-        action("WAF 指纹识别", "内置 WAF 指纹库", "done", "未命中已知 WAF 指纹")
+        action("WAF fingerprinting", "Built-in WAF fingerprint database", "done", "No match against known WAF fingerprints")
 except Exception as _e:
-    log("warn", f"WAF 指纹识别异常：{str(_e)[:80]}")
+    log("warn", f"WAF fingerprinting error: {str(_e)[:80]}")
 
 save_data(work, "alive.json", alive)
 stat("alive", len(alive), "alive")
 stat("fingerprints", sum(len(r["tech"]) for r in alive), "alive")
-progress("alive", 100, f"{len(alive)} 个存活 Web 资产")
-log("ok", f"[存活探测] 完成：{len(alive)} 个存活 URL，{len({r['host'] for r in alive})} 个主机，{len(tls_rows)} 项 TLS 核查")
+progress("alive", 100, f"{len(alive)} live web assets")
+log("ok", f"[Liveness Check] Completed: {len(alive)} live URLs, {len({r['host'] for r in alive})} hosts, {len(tls_rows)} TLS checks")

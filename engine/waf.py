@@ -16,17 +16,17 @@ from pathlib import Path
 
 # 手工补充（wafw00f 规则里没有或不够准的国内 WAF / 挑战页特征）
 MANUAL_SIGNS = [
-    ("长亭雷池 / SafeLine", [("body", "safeline"), ("body", "雷池")]),
-    ("360 WAF / 网防G01", [("header:x-waf-nids", ""), ("body", "360wzws"), ("body", "/wafv2/")]),
-    ("腾讯云 WAF / Tencent Cloud WAF", [("body", "waf.tencentcloudapi.com"), ("body", "腾讯云 web 应用防火墙")]),
-    ("阿里云盾 / Alibaba Cloud WAF", [("body", "aliyun_waf"), ("body", "errors.aliyun.com"), ("body", "您的访问被阻断")]),
+    ("Chaitin SafeLine / SafeLine", [("body", "safeline"), ("body", "SafeLine")]),
+    ("360 WAF / Wangfang G01", [("header:x-waf-nids", ""), ("body", "360wzws"), ("body", "/wafv2/")]),
+    ("Tencent Cloud WAF", [("body", "waf.tencentcloudapi.com"), ("body", "Tencent Cloud Web Application Firewall")]),
+    ("Alibaba Cloud Shield / Alibaba Cloud WAF", [("body", "aliyun_waf"), ("body", "errors.aliyun.com"), ("body", "Your access has been blocked")]),
     ("DataDome", [("header:x-datadome", ""), ("body", "datadome")]),
     ("Wallarm", [("header:x-wallarm", "")]),
 ]
 
-BLOCK_BODY_WORDS = ("access denied", "request blocked", "访问被拒绝", "访问被阻断", "您的访问被拦截",
+BLOCK_BODY_WORDS = ("access denied", "request blocked", "Access denied", "Access blocked", "Your access has been intercepted",
                     "forbidden bywaf", "blocked by waf", "request unsuccessful", "just a moment...",
-                    "attention required", "checking your browser", "captcha", "人机验证")
+                    "attention required", "checking your browser", "captcha", "Human verification")
 
 _RULES = []
 try:
@@ -88,12 +88,12 @@ def detect(headers, body, status=0) -> str | None:
 
 def blocked(status, headers, body) -> str | None:
     if int(status or 0) == 429:
-        return "HTTP 429 请求过多（被限流/限速）"
+        return "HTTP 429 Too Many Requests (rate-limited/throttled)"
     if int(status or 0) in (403, 406, 503):
         name = detect(headers, body, status)
         b = (body or "").lower()
         if name or any(w in b for w in BLOCK_BODY_WORDS):
-            return f"HTTP {status} 拦截页" + (f"（{name}）" if name else "")
+            return f"HTTP {status} block page" + (f"（{name}）" if name else "")
     if int(status or 0) == 200 and "just a moment" in (body or "").lower():
-        return "JS 挑战页（疑似 WAF 人机验证）"
+        return "JS challenge page (suspected WAF human verification)"
     return None

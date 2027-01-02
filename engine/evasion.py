@@ -29,13 +29,13 @@ def pick_ua() -> str:
 
 
 def proxies() -> list:
-    """RECONFLOW_PROXY / RECONFLOW_PROXIES（逗号分隔）→ 代理 URL 列表；没有则空。"""
+    """RECONFLOW_PROXY / RECONFLOW_PROXIES (comma-separated) → proxy URL list; empty if none."""
     raw = os.environ.get("RECONFLOW_PROXY") or os.environ.get("RECONFLOW_PROXIES") or ""
     return [p.strip() for p in raw.split(",") if p.strip()]
 
 
 def spoof_xff() -> dict:
-    """可选：RECONFLOW_SPOOF_XFF=1 时附加随机内网 X-Forwarded-For（对部分按 IP 限流的 WAF 有效）。"""
+    """Optional: when RECONFLOW_SPOOF_XFF=1, append random private X-Forwarded-For (effective against some IP rate-limiting WAFs)."""
     if os.environ.get("RECONFLOW_SPOOF_XFF") != "1":
         return {}
     ip = ".".join(str(random.choice([10, 172, 192])) if i == 0 else str(random.randint(1, 254)) for i in range(4))
@@ -44,12 +44,12 @@ def spoof_xff() -> dict:
 
 # ---------------------------------------------------------------- tamper 编码（sqlmap tamper 思路）
 def t_space2comment(p: str) -> str:
-    """space2comment：空格 → /**/ （MySQL/PG/MSSQL/SQLite 通用）"""
+    """space2comment: space → /**/ (MySQL/PG/MSSQL/SQLite compatible)"""
     return p.replace(" ", "/**/")
 
 
 def t_randomcase(p: str) -> str:
-    """randomcase：关键字大小写随机化（AND → AnD），绕过简单正则规则。"""
+    """randomcase: randomize keyword case (AND → AnD) to bypass simple regex rules."""
     return "".join(c.upper() if c.isalpha() and random.random() < 0.5 else c.lower() if c.isalpha() else c for c in p)
 
 
@@ -59,7 +59,7 @@ def t_charencode(p: str) -> str:
 
 
 def t_double_urlencode(p: str) -> str:
-    """double encode：双重 URL 编码（%27 → %2527），打「只解码一次」的弱 WAF。"""
+    """double encode: double URL encoding (%27 → %2527) to hit weak WAFs that only decode once."""
     return urllib.parse.quote(urllib.parse.quote(p, safe=""), safe="")
 
 
@@ -72,7 +72,7 @@ TAMPERS = [
 
 
 def tamper_variants(payload: str):
-    """返回 [(name, tampered)]，按从温和到激进排序。"""
+    """Returns [(name, tampered)], sorted from mild to aggressive."""
     out = []
     for name, fn in TAMPERS:
         try:
@@ -82,6 +82,32 @@ def tamper_variants(payload: str):
         except Exception:
             continue
     return out
+
+
+def t_space2tab(p: str) -> str:
+    """space2randomblank: space → random tab / newline (breaks space-based rules)."""
+    return "".join(random.choice(["\t", "\n", "\r", "/**/"]) if c == " " else c for c in p)
+
+
+TAMPERS.append(("space2blank", t_space2tab))
+
+
+def bypass_header_sets(path: str = "/", host: str = ""):
+    """遇到 WAF 拦截时依次尝试的“绕过型请求头”（参考 Awesome-WAF/WhatWaf/nowafpls 的常见手法）。
+
+    * X-Forwarded-For / X-Real-IP / Client-IP / X-Originating-IP = 127.0.0.1 —— 许多 WAF 会信任来自“内网/本机”的请求
+    * X-Original-URL / X-Rewrite-URL —— 部分 IIS/反向代理框架按头部重写路由，WAF 看的是原始 PATH
+    * Referer 同源 —— 少数规则按 Referer 放行站内请求
+    """
+    sets = [
+        ("XFF 127.0.0.1", {"X-Forwarded-For": "127.0.0.1", "X-Real-IP": "127.0.0.1"}),
+        ("X-Originating-IP 127.0.0.1", {"X-Originating-IP": "127.0.0.1", "Client-IP": "127.0.0.1"}),
+    ]
+    if path and path != "/":
+        sets.append(("X-Original-URL", {"X-Original-URL": path, "X-Rewrite-URL": path}))
+    if host:
+        sets.append(("Referer same-origin", {"Referer": f"http://{host}/"}))
+    return sets
 
 
 # ---------------------------------------------------------------- 请求头
@@ -96,7 +122,7 @@ def stealth_headers(headers: dict | None = None) -> dict:
 
 # ---------------------------------------------------------------- 自适应退避（ffuf -p 随机延迟 思路）
 class Backoff:
-    """简单退避器：命中 429 / 拦截 → 指数冷却；连续正常后逐步恢复。用于同步/线程场景。"""
+    """Simple backoff: on 429 / block → exponential cooldown; gradually recover after consecutive normal responses. For sync/threaded scenarios."""
 
     def __init__(self, base: float = 0.2, cap: float = 15.0):
         self.base = base

@@ -35,7 +35,7 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 STATIC = ROOT / "app" / "static"
-VERSION = "3.1.1"
+VERSION = "3.2.0"
 
 
 class ReconServer(ThreadingHTTPServer):
@@ -186,16 +186,16 @@ class Handler(BaseHTTPRequestHandler):
                     since = max(0, int(one("since", "0") or 0))
                     limit = min(2000, max(1, int(one("limit", "400") or 400)))
                 except (TypeError, ValueError):
-                    return self._err("since/limit 参数不合法", 400)
+                    return self._err("Invalid since/limit parameter", 400)
                 return self._json({"rows": db.get_logs(tid, since, limit)})
             if sub == "report":
                 fmt = one("format", "html")
                 files = {"html": "report.html", "md": "report.md", "json": "report.json"}
                 if fmt not in files:
-                    return self._err("不支持的报告格式（可选 html / md / json）", 400)
+                    return self._err("Unsupported report format (options: html / md / json)", 400)
                 f = Path(t["workdir"]) / files[fmt]
                 if not f.is_file():
-                    return self._err("报告尚未生成（任务完成后可用）", 404)
+                    return self._err("Report not generated yet (available after task completion)", 404)
                 ctype = {"html": "text/html; charset=utf-8", "md": "text/markdown; charset=utf-8",
                          "json": "application/json; charset=utf-8"}[fmt]
                 extra = {}
@@ -223,7 +223,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/companies":
             name = (b.get("name") or "").strip()
             if not b.get("authorized"):
-                return self._err("必须确认已获得该公司域名的书面授权", 403)
+                return self._err("You must confirm written authorization for this company's domain has been obtained", 403)
             try:
                 cid = company.create_company(name, b.get("domains") or "", b.get("profile", "standard"),
                                              b.get("interval_hours", 0), True)
@@ -282,7 +282,7 @@ class Handler(BaseHTTPRequestHandler):
             if action == "ai" and len(parts) > 4 and parts[4] == "run":
                 try:
                     if not ai.public_config().get("configured"):
-                        return self._err("请先在设置中配置 AI 模型", 400)
+                        return self._err("Please configure an AI model in settings first", 400)
                     rep = ai.run_company_report(cid, "manual", lang=b.get("lang") or "en")
                     return self._json({"report": rep, "detail": company.detail(cid)})
                 except Exception as e:
@@ -300,11 +300,11 @@ class Handler(BaseHTTPRequestHandler):
             profile = b.get("profile", "standard")
             authorized = bool(b.get("authorized"))
             if not name:
-                return self._err("请输入项目名称")
+                return self._err("Please enter a project name")
             if not valid_domain(domain):
-                return self._err("请输入合法的根域名（如 example.com）")
+                return self._err("Please enter a valid root domain (e.g. example.com)")
             if not authorized:
-                return self._err("必须确认已获得目标授权后才能启动扫描", 403)
+                return self._err("You must confirm target authorization before starting the scan", 403)
             if profile == "hw":
                 profile = "standard"
             if profile not in PROFILES:
@@ -315,34 +315,58 @@ class Handler(BaseHTTPRequestHandler):
                 tid = MANAGER.start(project, profile)
             except Exception as e:
                 return self._err(str(e), 400)
-            return self._json({"project_id": pid, "task_id": tid, "message": "扫描已启动"}, 201)
+            return self._json({"project_id": pid, "task_id": tid, "message": "Scan started"}, 201)
         if path == "/api/tasks":
             try:
                 pid = int(b.get("project_id") or 0)
             except (TypeError, ValueError):
-                return self._err("项目 ID 不合法")
+                return self._err("Invalid project ID")
             project = db.get_project(pid)
             if not project:
-                return self._err("项目不存在", 404)
+                return self._err("Project not found", 404)
             # 授权必须由调用方显式传入 true，服务端不复用上一次的授权标记
             if b.get("authorized") is not True:
-                return self._err("必须确认授权", 403)
+                return self._err("Authorization confirmation required", 403)
             profile = b.get("profile", project.get("profile", "standard"))
             if profile == "hw":
                 profile = "standard"
             if profile not in PROFILES:
-                return self._err("不支持的扫描档位", 400)
+                return self._err("Unsupported scan profile", 400)
             try:
                 tid = MANAGER.start(project, profile)
             except Exception as e:
                 return self._err(str(e), 400)
-            return self._json({"task_id": tid, "message": "扫描已启动"}, 201)
+            return self._json({"task_id": tid, "message": "Scan started"}, 201)
         if path.startswith("/api/tasks/") and path.endswith("/cancel"):
             try:
                 tid = int(path.split("/")[3])
             except Exception:
                 return self._err("bad id")
-            return self._json({"ok": MANAGER.cancel(tid), "message": "已请求取消"})
+            return self._json({"ok": MANAGER.cancel(tid), "message": "Cancel requested"})
+        return self._err("not found", 404)
+
+    def do_PATCH(self):
+        u = urllib.parse.urlparse(self.path)
+        path = u.path
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            return self._err("Content-Type must be application/json", 415)
+        b = self._body()
+        if path.startswith("/api/projects/"):
+            try:
+                pid = int(path.strip("/").split("/")[2])
+            except Exception:
+                return self._err("bad id")
+            name = (b.get("name") or "").strip()
+            if not name:
+                return self._err("name is required")
+            if len(name) > 80:
+                return self._err("name too long")
+            if not db.get_project(pid):
+                return self._err("project not found", 404)
+            with db._lock, db.conn() as c:
+                c.execute("UPDATE projects SET name=? WHERE id=?", (name, pid))
+            return self._json({"ok": True, "project": db.get_project(pid)})
         return self._err("not found", 404)
 
     def do_DELETE(self):
@@ -361,7 +385,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 return self._err("bad id")
             if MANAGER.is_running(tid):
-                return self._err("请先取消运行中的任务再删除", 409)
+                return self._err("Please cancel the running task before deleting", 409)
             db.delete_task(tid)
             return self._json({"ok": True})
         if path.startswith("/api/projects/"):
@@ -371,7 +395,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err("bad id")
             running = [t for t in db.get_tasks(pid) if t["status"] in ("queued", "running")]
             if running:
-                return self._err("该项目有运行中的任务", 409)
+                return self._err("This project has a running task", 409)
             db.delete_project(pid)
             return self._json({"ok": True})
         return self._err("not found", 404)
@@ -409,14 +433,14 @@ def main():
     port = find_port(int(sys.argv[1]) if len(sys.argv) > 1 else 8848)
     url = f"http://127.0.0.1:{port}/"
     srv = ReconServer(("127.0.0.1", port), Handler)
-    print(f"ReconFlow 平台已启动: {url}")
-    print(f"引擎: Python {sys.version.split()[0]} | 数据库: {db.DB_PATH}")
-    print("按 Ctrl+C 停止服务")
+    print(f"ReconFlow platform started: {url}")
+    print(f"Engine: Python {sys.version.split()[0]} | Database: {db.DB_PATH}")
+    print("Press Ctrl+C to stop the service")
     threading.Timer(0.8, lambda: (not os.environ.get("RECONFLOW_NO_BROWSER")) and webbrowser.open(url)).start()
     try:
         srv.serve_forever(poll_interval=0.3)
     except KeyboardInterrupt:
-        print("\n平台已停止")
+        print("\nPlatform stopped")
         srv.shutdown()
 
 

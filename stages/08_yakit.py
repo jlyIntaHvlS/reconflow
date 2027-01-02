@@ -26,14 +26,14 @@ root, cfg, work = a.target, a.cfg, a.work
 
 yak = tool("yak")
 if not a.feat("yakit"):
-    log("info", "Yakit 增强已在设置中关闭，跳过")
-    action("原生风险脚本", "Yak", "skipped", "设置中已关闭")
+    log("info", "Yakit enhancement is disabled in settings, skipping")
+    action("Native risk scripts", "Yak", "skipped", "Disabled in settings")
     stat("yak_enhance", 0, "yakit")
     progress("yakit", 100, "skipped")
     raise SystemExit(0)
 if not yak:
-    log("info", "Yakit 引擎未安装，跳过原生能力增强")
-    action("原生风险脚本", "Yak", "skipped", "引擎未安装")
+    log("info", "Yakit engine not installed, skipping native capability enhancement")
+    action("Native risk scripts", "Yak", "skipped", "Engine not installed")
     stat("yak_enhance", 0, "yakit")
     progress("yakit", 100, "skipped")
     raise SystemExit(0)
@@ -44,14 +44,14 @@ base = https[0] if https else (alive[0]["url"] if alive else f"https://{root}")
 host = urlparse(base).hostname or root
 # 范围复核：桥接阶段同样只允许授权根域及其子域
 if not in_scope(host, root):
-    log("warn", "Yakit 增强阶段未找到授权范围内的存活 Web 资产，跳过")
-    action("原生风险脚本", "Yak", "skipped", "无授权范围内存活 Web 资产")
+    log("warn", "No live Web assets within the authorized scope found for the Yakit enhancement stage, skipping")
+    action("Native risk scripts", "Yak", "skipped", "No live Web assets within authorized scope")
     stat("yak_enhance", 0, "yakit")
     progress("yakit", 100, "skipped")
     raise SystemExit(0)
 
-log("info", f"Yakit 引擎可用，调用原生风险规则脚本，基点 {base}")
-progress("yakit", 10, "启动 Yakit 原生脚本")
+log("info", f"Yakit engine available, invoking native risk rule script, base {base}")
+progress("yakit", 10, "Starting Yakit native script")
 
 script = YAK_DIR / "50_vuln_rules.yak"
 cmd = [yak, str(script), "--target", root, "--work", str(work),
@@ -66,15 +66,15 @@ try:
                          text=True, encoding="utf-8", errors="replace", cwd=str(ROOT), bufsize=1,
                          env=_env)
 except Exception as e:
-    log("warn", f"Yakit 脚本启动失败：{str(e)[:150]}")
-    action("原生风险脚本", "Yak", "failed", str(e)[:120])
+    log("warn", f"Yakit script failed to start: {str(e)[:150]}")
+    action("Native risk scripts", "Yak", "failed", str(e)[:120])
     stat("yak_enhance", 0, "yakit")
     progress("yakit", 100, "failed")
     raise SystemExit(0)
 
 
 def _drain(proc):
-    """必须在旁路线程里把 stderr 读完，否则 yak 输出较多时会写满管道把子进程卡死。"""
+    """Must drain stderr in a side thread; otherwise, when yak produces a lot of output, the pipe fills up and blocks the child process."""
     try:
         for ln in proc.stderr:
             if ln.strip() and ("[INFO]" not in ln and "[ERRO]" not in ln and "[WARN]" not in ln):
@@ -114,7 +114,7 @@ except Exception:
         p.kill()
         rc = -9
 if rc not in (0, None):
-    log("warn", f"Yakit 脚本退出码 {rc}，已保留其已输出的风险记录")
+    log("warn", f"Yakit script exit code {rc}; risk records already output were retained")
 
 # ---------------------------------------------------------------- 合并进报告数据
 cur = load_data(work, "vulns.json", [])
@@ -133,14 +133,14 @@ if summary:
     summary["severity"] = sev
     summary["categories"] = dict(Counter(v.get("category", "") for v in cur))
     summary["priority"] = {
-        "P0-立即整改": sev.get("严重", 0) + sev.get("高危", 0),
-        "P1-限期整改": sev.get("中危", 0),
-        "P2-持续加固": sev.get("低危", 0) + sev.get("信息", 0),
+        "P0 - Immediate remediation": sev.get("严重", 0) + sev.get("高危", 0),
+        "P1 - Remediate within deadline": sev.get("中危", 0),
+        "P2 - Continuous hardening": sev.get("低危", 0) + sev.get("信息", 0),
     }
     summary["yak_enhanced"] = True
     save_data(work, "summary.json", summary)
 
 stat("yak_enhance", len(extra), "yakit")
-progress("yakit", 100, f"Yakit 原生规则补充 {len(extra)} 条")
-action("原生风险脚本", "Yak", "done", f"补充 {len(extra)} 条风险")
-log("ok", f"[Yakit 增强] 完成：原生规则补充 {len(extra)} 条风险，已合并进报告")
+progress("yakit", 100, f"Yakit native rules added {len(extra)} entries")
+action("Native risk scripts", "Yak", "done", f"Added {len(extra)} risk items")
+log("ok", f"[Yakit enhancement] Done: native rules added {len(extra)} risks, merged into report")

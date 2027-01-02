@@ -146,7 +146,8 @@ class Lab(BaseHTTPRequestHandler):
         if p == "/waf-search":
             # 模拟带 WAF 的搜索接口：解码后的值含单引号 → 403 拦截页；应用做二次解码后拼 SQL → 报错
             raw = (q.get("q") or [""])[0]
-            if "'" in raw:
+            trusted = (self.headers.get("X-Forwarded-For") or "").strip() == "127.0.0.1"
+            if "'" in raw and not trusted:
                 self._send(403, "<html><body><h1>Request blocked</h1><p>Blocked by WAF: SQL injection detected</p></body></html>")
                 return
             q2 = raw

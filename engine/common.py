@@ -57,7 +57,7 @@ def log(level: str, message: str, **extra) -> None:
 
 
 def action(name: str, tool: str, status: str = "done", detail: str = "") -> None:
-    """记录一个已执行/跳过的扫描动作及其工具，供前端「步骤 → 动作」视图展示。"""
+    """Record an executed/skipped scan action and its tool for display in the frontend Steps → Actions view."""
     emit({"type": "action", "name": str(name), "tool": str(tool), "status": str(status),
           "detail": str(detail)[:300]})
 
@@ -154,7 +154,7 @@ def tool(name: str) -> str | None:
 
 
 def run_tool(cmd: list, timeout: int = 120, input_text: str | None = None):
-    """执行外部工具，返回 (returncode, stdout, stderr)。永不抛异常。"""
+    """Execute external tool, returns (returncode, stdout, stderr). Never throws exceptions."""
     try:
         p = subprocess.run(
             [str(c) for c in cmd], input=input_text, capture_output=True, text=True,
@@ -179,7 +179,7 @@ def tools_report() -> dict:
 
 # --------------------------------------------------------------------------- 限速
 class RateLimiter:
-    """简单令牌间隔限速器，控制对外发包速率。"""
+    """Simple token interval rate limiter, controls outbound packet rate."""
 
     def __init__(self, rps: float = 20):
         self.interval = 1.0 / max(0.1, float(rps))
@@ -198,7 +198,7 @@ class RateLimiter:
 
 
 def parallel(fn, items, workers: int = 20, limiter: RateLimiter | None = None):
-    """并发执行，返回 [(item, result)]，吞掉单条异常。"""
+    """Concurrent execution, returns [(item, result)], swallows per-item exceptions."""
     def wrap(it):
         try:
             if limiter:
@@ -228,7 +228,7 @@ def valid_domain(value: str) -> bool:
 
 
 def in_scope(host: str, root: str, allow_private: bool = False) -> bool:
-    """严格范围校验：只允许目标根域及其子域；IP 仅允许公网地址。"""
+    """Strict scope validation: only target root domain and its subdomains allowed; IP only allows public addresses."""
     h = normalize_domain(host)
     r = normalize_domain(root)
     if not h or not r:
@@ -252,7 +252,7 @@ def is_public_ip(ip: str, allow_private: bool = False) -> bool:
 
 
 def _getaddrinfo(host: str, family: int, timeout: float) -> list:
-    """带超时的 getaddrinfo；不修改进程全局 socket 超时。"""
+    """getaddrinfo with timeout; does not modify process global socket timeout."""
     ex = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     fut = ex.submit(socket.getaddrinfo, host, None, family, socket.SOCK_STREAM)
     try:
@@ -265,7 +265,7 @@ def _getaddrinfo(host: str, family: int, timeout: float) -> list:
 
 
 def resolve(host: str, timeout: float = 2.0) -> list:
-    """A/AAAA 解析 -> IPv4/IPv6 列表。"""
+    """A/AAAA resolution -> IPv4/IPv6 list."""
     return _getaddrinfo(host, socket.AF_UNSPEC, timeout)
 
 
@@ -274,7 +274,7 @@ def resolve_v4(host: str, timeout: float = 2.0) -> list:
 
 
 def doh_resolve(host: str, timeout: float = 5.0) -> list:
-    """DNS over HTTPS 兜底解析（dnsx 多协议思路）：本地 UDP/TCP 被劫持或过滤时改走 DoH JSON API。"""
+    """DNS over HTTPS fallback resolution (dnsx multi-protocol approach): switch to DoH JSON API when local UDP/TCP is hijacked or filtered."""
     import json as _json
     import urllib.parse as _up
     import urllib.request as _ur
@@ -301,7 +301,7 @@ def dig(query: str, qtype: str = "A", timeout: int = 6) -> list:
 
 # --------------------------------------------------------------------------- HTTP 客户端
 def _insecure_ssl_context() -> ssl.SSLContext:
-    """每次请求新建的不校验证书上下文（资产探测需要访问自签/过期证书站点）。"""
+    """New unverified certificate context per request (asset probing needs to access self-signed/expired certificate sites)."""
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
@@ -310,7 +310,7 @@ def _insecure_ssl_context() -> ssl.SSLContext:
 
 def http_fetch(url: str, timeout: float = 6.0, method: str = "GET", headers: dict | None = None,
                body_limit: int = 160000, follow: bool = True) -> dict:
-    """返回 {ok,url,status,headers,body,length,ip,elapsed,error,title,server}。"""
+    """Returns {ok,url,status,headers,body,length,ip,elapsed,error,title,server}."""
     out = {"ok": False, "url": url, "status": 0, "headers": {}, "body": "", "length": 0,
            "ip": "", "elapsed": 0.0, "error": "", "title": "", "server": ""}
     try:
@@ -376,7 +376,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def http_bytes(url: str, timeout: float = 4.0, limit: int = 262144) -> dict:
-    """抓取二进制资源（如 /favicon.ico）。返回 {ok,status,body(bytes),content_type}。"""
+    """Fetch binary resource (e.g. /favicon.ico). Returns {ok,status,body(bytes),content_type}."""
     out = {"ok": False, "status": 0, "body": b"", "content_type": ""}
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*", "Connection": "close"})
     try:
@@ -400,7 +400,7 @@ def probe_urls(urls: list, workers: int = 20, timeout: float = 6.0, limiter=None
 
 
 def _decode_der_cert(der: bytes) -> dict:
-    """把二进制 DER 证书解码成 getpeercert() 同结构字典（CERT_NONE 下必需）。"""
+    """Decode binary DER certificate into same-structure dict as getpeercert() (required under CERT_NONE)."""
     if not der:
         return {}
     path = ""
@@ -424,7 +424,7 @@ def _decode_der_cert(der: bytes) -> dict:
 
 
 def tls_info(host: str, port: int = 443, timeout: float = 4.0) -> dict:
-    """证书与 TLS 版本信息（CERT_NONE 下用 DER 自行解码证书）。"""
+    """Certificate and TLS version info (under CERT_NONE, decode certificate from DER manually)."""
     info = {"host": host, "port": port, "tls_version": "", "cert_subject": "", "cert_issuer": "",
             "not_after": "", "days_left": None, "self_signed": False, "san": [], "error": ""}
     try:
@@ -466,7 +466,7 @@ def tls_info(host: str, port: int = 443, timeout: float = 4.0) -> dict:
 
 # --------------------------------------------------------------------------- TCP 端口
 def tcp_probe(host: str, port: int, timeout: float = 1.2) -> dict | None:
-    """TCP connect 探测 + 轻量 banner 抓取。"""
+    """TCP connect probe + lightweight banner grabbing."""
     try:
         with socket.create_connection((host, port), timeout=timeout) as s:
             s.settimeout(0.9)
@@ -494,15 +494,15 @@ SERVICE_MAP = {
 }
 
 HIGH_RISK_PORTS = {
-    21: "FTP 明文传输 / 匿名登录风险", 22: "SSH 远程管理暴露（弱口令重点）", 23: "Telnet 明文远程管理",
-    445: "SMB 文件共享暴露（永恒之蓝类风险）", 1433: "Microsoft SQL Server 暴露",
-    1521: "Oracle 数据库暴露", 2049: "NFS 共享暴露", 2181: "Zookeeper 未授权访问",
-    2375: "Docker Remote API 未授权（可直接拿宿主机）", 3306: "MySQL 数据库暴露",
-    3389: "RDP 远程桌面暴露（弱口令/蓝屏漏洞）", 5432: "PostgreSQL 暴露",
-    5601: "Kibana 控制台暴露", 5900: "VNC 远程桌面暴露", 5984: "CouchDB 未授权",
-    6379: "Redis 未授权访问（可写 SSH 公钥）", 7001: "WebLogic 控制台 / T3 协议",
-    9200: "Elasticsearch 未授权访问", 11211: "Memcached 未授权（放大攻击）",
-    27017: "MongoDB 未授权访问", 61616: "ActiveMQ 管理端口", 9042: "Cassandra 暴露",
+    21: "FTP plaintext transmission / anonymous login risk", 22: "SSH remote management exposed (weak password focus)", 23: "Telnet plaintext remote management",
+    445: "SMB file sharing exposed (EternalBlue-type risk)", 1433: "Microsoft SQL Server exposed",
+    1521: "Oracle database exposed", 2049: "NFS share exposed", 2181: "Zookeeper unauthorized access",
+    2375: "Docker Remote API unauthorized (can directly take host)", 3306: "MySQL database exposed",
+    3389: "RDP remote desktop exposed (weak password/blue screen vulnerability)", 5432: "PostgreSQL exposed",
+    5601: "Kibana console exposed", 5900: "VNC remote desktop exposed", 5984: "CouchDB unauthorized",
+    6379: "Redis unauthorized access (can write SSH public key)", 7001: "WebLogic console / T3 protocol",
+    9200: "Elasticsearch unauthorized access", 11211: "Memcached unauthorized (amplification attack)",
+    27017: "MongoDB unauthorized access", 61616: "ActiveMQ admin port", 9042: "Cassandra exposed",
 }
 
 
@@ -526,19 +526,19 @@ def parse_ports(spec: str) -> list:
 # --------------------------------------------------------------------------- 档位
 PROFILES = {
     "quick": {
-        "label": "快速", "rps": 25, "workers": 25, "timeout": 4,
+        "label": "quick", "rps": 25, "workers": 25, "timeout": 4,
         "sub_sources": True, "bruteforce": False, "max_subs": 200,
         "ports": "21,22,80,443,445,3306,3389,6379,8080,8443,9200,27017",
         "paths": "top", "nuclei": False, "tls": True, "methods": False,
     },
     "standard": {
-        "label": "标准", "rps": 30, "workers": 30, "timeout": 5,
+        "label": "standard", "rps": 30, "workers": 30, "timeout": 5,
         "sub_sources": True, "bruteforce": True, "max_subs": 800,
         "ports": "21,22,23,25,53,80,110,143,443,445,993,995,1433,1521,2049,2181,2375,3128,3306,3389,5432,5601,5900,5984,6379,7001,7002,8000,8080,8081,8088,8443,8888,9000,9042,9200,9300,11211,27017,61616",
         "paths": "full", "nuclei": True, "tls": True, "methods": True,
     },
     "deep": {
-        "label": "深度", "rps": 20, "workers": 20, "timeout": 7,
+        "label": "deep", "rps": 20, "workers": 20, "timeout": 7,
         "sub_sources": True, "bruteforce": True, "max_subs": 2000,
         "ports": "1-1024,1433,1521,2049,2181,2375,3128,3306,3389,5432,5601,5900,5984,6379,7001,7002,8000,8080,8081,8088,8090,8443,8888,9000,9042,9200,9300,10000,11211,27017,50000,61616",
         "paths": "full", "nuclei": True, "tls": True, "methods": True,
@@ -547,7 +547,7 @@ PROFILES = {
 
 
 def stage_args():
-    """解析所有阶段脚本统一的命令行参数。"""
+    """Parse unified command-line arguments for all stage scripts."""
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
