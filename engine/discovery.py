@@ -35,8 +35,22 @@ SECRET_PATTERNS = [
                         r"\s*[:=]\s*['\"][A-Za-z0-9_\-]{12,}['\"]", "中危", 5.0, "CWE-798"),
 ]
 _SECRET_COMPILED = [(n, re.compile(p), sev, cvss, cwe) for n, p, sev, cvss, cwe in SECRET_PATTERNS]
-_ENDPOINT_RE = re.compile(r"""["'`]((?:https?://[A-Za-z0-9._\-]+)?/[A-Za-z0-9_\-./]{2,60}(?:\?[^"'`]{0,60})?)["'`]""")
+# LinkFinder (GerbenJavado/LinkFinder) 的 regex_str，原样移植（re.VERBOSE）；group(1) 为链接
+_LINKFINDER_RE = re.compile(r"""
+  (?:"|')
+  (
+    ((?:[a-zA-Z]{1,10}://|//)[^"'/]{1,}\. [a-zA-Z]{2,}[^"']{0,})
+    |((?:/|\.\./|\./)[^"'><,;| *()(%%$^/\\\[\]][^"'><,;|()]{1,})
+    |([a-zA-Z0-9_\-/]{1,}/[a-zA-Z0-9_\-/.]{1,}\.(?:[a-zA-Z]{1,4}|action)(?:[\?|#][^"|']{0,}|))
+    |([a-zA-Z0-9_\-/]{1,}/[a-zA-Z0-9_\-/]{3,}(?:[\?|#][^"|']{0,}|))
+    |([a-zA-Z0-9_\-]{1,}\.(?:php|asp|aspx|jsp|json|action|html|js|txt|xml)(?:[\?|#][^"|']{0,}|))
+  )
+  (?:"|')
+""", re.VERBOSE)
 _JS_SRC_RE = re.compile(r"""<script[^>]+src=["']([^"']+)["']""", re.I)
+# hakrawler 思路：除了 <a href> 与 <script src>，也抽取 <form action>
+_FORM_RE = re.compile(r"""<form[^>]+action=["']([^"']+)["']""", re.I)
+_SKIP_EXT = (".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".woff", ".woff2", ".ttf", ".map", ".mp4", ".webp")
 
 COMMON_PARAMS = ["id", "page", "q", "search", "query", "url", "next", "redirect", "file", "path",
                  "view", "lang", "cat", "action", "name", "keyword", "callback", "uid", "type", "no"]
@@ -69,16 +83,23 @@ def _mask_secret(v: str) -> str:
 async def js_findings(bases, rps: float = 5.0, timeout: float = 8.0, max_js: int = 4):
     """Fetch pages, follow <script src> JS files, extract endpoints and hard-coded secrets."""
     lim = AsyncRateLimiter(rps)
-    js_urls = []
+    js_urls, endpoints = [], set()
     for b in bases[:3]:
         await lim.acquire()
         r = await asyncio.to_thread(http_fetch, b.rstrip("/") + "/", timeout, "GET", None, 120000, False)
         html = (r or {}).get("body", "") if isinstance(r, dict) else ""
+        base = b.rstrip("/") + "/"
         for m in _JS_SRC_RE.finditer(html or ""):
-            full = urllib.parse.urljoin(b.rstrip("/") + "/", m.group(1))
+            full = urllib.parse.urljoin(base, m.group(1))
             if full not in js_urls and len(js_urls) < max_js * 2:
                 js_urls.append(full)
-    secrets, endpoints, checked = [], set(), 0
+        for m in _FORM_RE.finditer(html or ""):
+            act = m.group(1).strip()
+            if act and not act.startswith(("javascript:", "#", "mailto:")):
+                full = urllib.parse.urljoin(base, act)
+                if urllib.parse.urlparse(full).hostname == urllib.parse.urlparse(base).hostname:
+                    endpoints.add(full)
+    secrets, checked = [], 0
     for jurl in js_urls:
         if checked >= max_js:
             break
@@ -93,11 +114,11 @@ async def js_findings(bases, rps: float = 5.0, timeout: float = 8.0, max_js: int
             if m:
                 secrets.append({"name": name, "masked": _mask_secret(m.group(0)), "severity": sev,
                                 "cvss": cvss, "cwe": cwe, "url": jurl, "match": m.group(0)[:120]})
-        for m in _ENDPOINT_RE.finditer(body):
+        for m in _LINKFINDER_RE.finditer(body):
             ep = m.group(1)
-            if len(endpoints) >= 40:
+            if len(endpoints) >= 60:
                 break
-            if ep.endswith((".js", ".css", ".png", ".jpg", ".svg", ".ico", ".woff", ".woff2", ".map")):
+            if ep.lower().split("?")[0].endswith(_SKIP_EXT):
                 continue
             if ep.startswith(("//", "/static/", "/assets/", "/cdn")):
                 continue

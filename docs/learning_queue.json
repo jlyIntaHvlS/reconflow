@@ -112,17 +112,17 @@
  {
   "repo": "hakluke/hakrawler",
   "why": "JS/链接提取正则",
-  "done": false
+  "done": true
  },
  {
   "repo": "GerbenJavado/LinkFinder",
   "why": "JS endpoint 提取正则与上下文",
-  "done": false
+  "done": true
  },
  {
   "repo": "003random/getJS",
   "why": "JS 文件发现方式",
-  "done": false
+  "done": true
  },
  {
   "repo": "OWASP/Amass",

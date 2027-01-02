@@ -49,3 +49,18 @@
 - **防误报取舍**：纯状态码类指纹（HTTP_STATUS=301/500）不足以定性，一律不产报告；指纹里 `.*` 保留通配、其余转义为字面量。
 - **实测**：`match_fp` 对 S3 假响应命中、正常页面不命中；靶场回归 standard 档仍 22 条风险（JS 硬编码凭据、SQLi×2、XSS×2、验证码 AI 评估等不变）。
 - **可继续落地（未做）**：dns 阶段目前只记 `cname` 一字段，后续可补「CNAME 链 + 目标是否悬空」的专门字段，让接管检测不依赖 HTTP 可达。
+
+## 2027-01-02 08:24 · 第 3 轮（逐行）· hakluke/hakrawler + GerbenJavado/LinkFinder
+
+**hakrawler.go（357 行，通读 L61-357）**
+- L141-159：三个 OnHTML 处理器分别抓 `a[href]`（并继续 Visit）、`script[src]`、`form[action]`，输出带 source 标签（href/script/form）→ 我们原来的 `js_findings` 只抓 `script[src]`，已补上 `<form action>` 抽取（只收同主机，跳过 `javascript:`/`#`/`mailto:`）并保留来源。
+- L125-129 + L296-303 `subsScopeFilter`：正则 `(?i)^https?://(?:[^./?#]+\.)*<host>(?::[0-9]+)?(?:[/?#]|$)` 做子域内范围过滤；我们 `js_findings` 用 base host 等值判断表单 action 是否同源，后续可复用这个正则给爬虫。
+- L216-269 `crawlWithTimeout`：整体 deadline 由 context 取消 + 收尾等待，避免爬虫卡死（我们靠 asyncio 限速与单请求 timeout，够用）。
+- L349-357：`sync.Map` 做 URL 去重（我们 set 去重）。
+
+**LinkFinder linkfinder.py（403 行，精读 L28-68 regex_str 与 L185-234 parser_file）**
+- L29-68 的大正则分 5 支：绝对 URL / 以 `/` `../` `./` 开头路径 / 带扩展名相对端点 / REST API（无扩展名、末段 ≥3 字符）/ 裸文件名带扩展名（php|asp|aspx|jsp|json|action|html|js|txt|xml），外面用引号包裹。已原样移植为 `discovery._LINKFINDER_RE`（re.VERBOSE），替换我们原来那个短正则 → 现在 JS 里 `/api/user?id=`、`/api/user?id=1` 都能抓到。
+- L206-209：同一 URL 多次命中用 `(m.group(1), start, end)` 记上下文；L225-232：`--regex` 过滤（我们用扩展名黑名单 `_SKIP_EXT` + `/static/` `/assets/` `/cdn` 前缀过滤，避免噪声）。
+- L140-145：响应 gzip/deflate 解压后解析（我们 urllib 不自动解，后续如遇压缩 JS 需补 gzip 处理）。
+
+**实测**：lvh.me:8081 → js_files=[/static/app.js]，secrets=[AWS Access Key, API key/token]，endpoints=[/api/user?id=, /api/user?id=1]；admin/login 无参反射 → params 为空（符合预期）。
